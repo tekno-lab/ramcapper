@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RamCapper</title>
+<link rel="icon" type="image/png" href="/logo.png">
+<link rel="stylesheet" href="/app.css">
+<style>
+.hgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(400px,1fr));gap:16px;align-items:start}
+@media(max-width:560px){.hgrid{grid-template-columns:1fr}}
+.hgrid .card+.card{margin-top:0}
+.h-good{--c:var(--ok)}.h-warn{--c:var(--warn)}.h-bad{--c:var(--bad)}.h-unknown{--c:var(--muted)}
+.hcard{border-left:4px solid var(--c)}
+.verdict{display:inline-block;font-size:12px;font-weight:700;padding:2px 11px;border-radius:99px;color:var(--c);border:1px solid var(--c);white-space:nowrap}
+.summary{margin:8px 0 0;font-size:14px}
+.find{margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--panel2);font-size:13px}
+.find b{color:var(--c)}
+.find div{color:var(--muted);margin-top:3px}
+#overall{display:flex;gap:14px;align-items:center;margin-bottom:16px;border-left:6px solid var(--c)}
+#overall b{font-size:18px}
+.testbox{margin-top:14px;padding-top:12px;border-top:1px solid var(--line2)}
+#glc{width:100%;max-width:220px;aspect-ratio:1;border-radius:10px;margin-top:10px;display:block}
+</style>
+</head>
+<body data-page="health" data-title="Health">
+<script src="/app.js"></script>
+<main class="main">
+  <header class="phead">
+    <div class="grow"><h1>Health</h1><p>Disks, processor, graphics, battery and power: what is fine, what is not, what it should be and what to do.</p></div>
+    <div class="pact"><span class="sub" id="when"></span><button class="btn primary" id="recheck">Re-check</button></div>
+  </header>
+  <div class="card h-unknown" id="overall" role="status"><div><b id="o-title">Checking this PC…</b><div class="sub" id="o-sub">This takes a few seconds.</div></div></div>
+  <div class="card hide" id="testpanel">
+    <div class="row"><div class="grow"><h3 id="t-title">Load test</h3><div class="sub" id="t-status" role="status"></div></div><button class="btn danger" id="t-stop">Stop test</button></div>
+    <div class="bar"><i id="t-bar" style="width:0;background:var(--accent)"></i></div>
+    <canvas id="glc" class="hide" width="1024" height="1024" aria-label="Graphics load test pattern"></canvas>
+  </div>
+  <div class="hgrid" id="cards" style="margin-top:16px"></div>
+</main>
+
+<script>
+const LABEL={good:'Good',warn:'Warning',bad:'Problem',unknown:'Can’t measure'};
+let H=null,running=false,gpu=null;
+const SENSOR={
+  missing:`CPU temperature needs the free, signed <b>PawnIO</b> sensor driver. The button opens Windows' package installer (winget) in its own window; remove it any time from Apps &amp; features. <div style="margin-top:8px"><button class="btn sm primary" data-driver>Install sensor driver</button></div>`,
+  admin:`The sensor driver is installed. Reading the temperature needs administrator rights. <div style="margin-top:8px"><button class="btn sm primary" data-elevate>Restart as administrator</button></div>`,
+  unsupported:'CPU temperature reading is only supported on AMD Ryzen processors for now.',
+  error:'The sensor driver is installed but did not answer, so there is no CPU temperature.'};
+function findingHtml(f){
+  return `<div class="find h-${f.level==='info'?'unknown':f.level}">${f.level==='info'?'':`<b>${LABEL[f.level]}:</b> `}${esc(f.text)}${f.expected?`<div>Should be: ${esc(f.expected)}</div>`:''}${f.action?`<div>What to do: ${esc(f.action)}</div>`:''}</div>`;
+}
+function cardHtml(c){
+  const test=c.kind==='cpu'||c.kind==='gpu';
+  return `<section class="card hcard h-${c.status}"><div class="row"><h3 class="grow">${esc(c.title)}</h3><span class="verdict">${LABEL[c.status]}</span></div>
+    ${c.findings.some(f=>f.text===c.summary)?'':`<p class="summary">${esc(c.summary)}</p>`}
+    ${c.findings.map(findingHtml).join('')}
+    ${c.metrics.length?`<div class="kv">${c.metrics.map(([k,v])=>`<span>${esc(k)}</span><span>${esc(v)}</span>`).join('')}</div>`:''}
+    ${c.kind==='cpu'&&SENSOR[H.sensor]?`<div class="find">${SENSOR[H.sensor]}</div>`:''}
+    ${test?`<div class="testbox row" style="flex-wrap:wrap"><span class="sub grow">Load test (charger plugged in, stay on this page)</span><button class="btn sm" data-test="${c.kind}" data-id="${c.id}" data-min="5" ${running?'disabled':''}>Test 5 min</button><button class="btn sm" data-test="${c.kind}" data-id="${c.id}" data-min="10" ${running?'disabled':''}>Test 10 min</button></div>`:''}
+  </section>`;
+}
+function render(){
+  const n={bad:0,warn:0,good:0,unknown:0};H.cards.forEach(c=>n[c.status]++);
+  const o=$('#overall');o.className='card h-'+H.overall;
+  $('#o-title').textContent=n.bad?`${n.bad} problem${n.bad>1?'s':''} found`:n.warn?`${n.warn} thing${n.warn>1?'s':''} need${n.warn>1?'':'s'} attention`:'No problems found';
+  $('#o-sub').textContent=[n.good&&n.good+' good',n.warn&&n.warn+' warning',n.bad&&n.bad+' problem',n.unknown&&n.unknown+' not measured'].filter(Boolean).join(' · ');
+  const rank={bad:0,warn:1,unknown:2,good:3};
+  $('#cards').innerHTML=H.cards.slice().sort((a,b)=>rank[a.status]-rank[b.status]).map(cardHtml).join('');
+  $('#when').textContent='Checked '+new Date(H.checked*1000).toLocaleTimeString();
+}
+async function check(){
+  $('#recheck').disabled=true;$('#recheck').textContent='Checking…';
+  try{H=await api('/api/health');render()}catch(e){$('#o-title').textContent='The health check failed';$('#o-sub').textContent=e.message}
+  $('#recheck').disabled=false;$('#recheck').textContent='Re-check';
+}
+
+/* ---- graphics load: a heavy shader drawn repeatedly; a fixed frame must always come out identical */
+function startGpuLoad(){
+  if(gpu)return;
+  const cv=$('#glc');cv.classList.remove('hide');
+  const gl=cv.getContext('webgl2',{powerPreference:'high-performance',antialias:false,preserveDrawingBuffer:false});
+  gpu={errors:0,lost:0,draws:1,ref:null,frames:0,stop:false,gl};
+  if(!gl){gpu.lost=1;toast('This browser cannot use the graphics card (WebGL2 unavailable)');return}
+  cv.addEventListener('webglcontextlost',e=>{e.preventDefault();if(gpu&&!gpu.stop){gpu.lost++}},{once:true});
+  const sh=(type,src)=>{const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);return s};
+  const pr=gl.createProgram();
+  gl.attachShader(pr,sh(gl.VERTEX_SHADER,`#version 300 es
+    void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.0-1.0,0.0,1.0);}`));
+  gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,`#version 300 es
+    precision highp float;uniform float seed;out vec4 o;
+    void main(){vec2 z=gl_FragCoord.xy/1024.0+seed;float a=0.0;
+      for(int i=0;i<220;i++){z=fract(sin(vec2(dot(z,vec2(12.9898,78.233)),dot(z,vec2(39.346,11.135))))*43758.5453);a+=z.x*0.0045;}
+      o=vec4(fract(a),z,1.0);}`));
+  gl.linkProgram(pr);gl.useProgram(pr);
+  const seed=gl.getUniformLocation(pr,'seed'),px=new Uint8Array(64*64*4),one=new Uint8Array(4);
+  const fixed=()=>{gl.viewport(0,0,64,64);gl.uniform1f(seed,0.25);gl.drawArrays(gl.TRIANGLES,0,3);gl.readPixels(0,0,64,64,gl.RGBA,gl.UNSIGNED_BYTE,px);
+    let h=0;for(let i=0;i<px.length;i++)h=(h*31+px[i])|0;return h};
+  const frame=()=>{
+    if(!gpu||gpu.stop||gl.isContextLost())return;
+    if(++gpu.frames%60===1){const h=fixed();if(gpu.ref===null)gpu.ref=h;else if(h!==gpu.ref)gpu.errors++}
+    const t0=performance.now();
+    gl.viewport(0,0,1024,1024);
+    for(let i=0;i<gpu.draws;i++){gl.uniform1f(seed,(gpu.frames+i)%97*0.013);gl.drawArrays(gl.TRIANGLES,0,3)}
+    gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,one);                 // wait for the card to finish
+    const ms=performance.now()-t0;
+    // keep each frame around 50 ms: busy enough to load the card, far below the 2 s at which Windows resets the driver
+    if(ms<40&&gpu.draws<400)gpu.draws++;else if(ms>70&&gpu.draws>1)gpu.draws=Math.max(1,Math.floor(gpu.draws*0.8));
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+function stopGpuLoad(){if(!gpu)return;gpu.stop=true;gpu.gl&&gpu.gl.getExtension('WEBGL_lose_context')?.loseContext();gpu=null;
+  const cv=$('#glc');cv.replaceWith(cv.cloneNode());$('#glc').classList.add('hide')}   // a lost context can't be reused: fresh canvas
+async function pollTest(){
+  let t;
+  try{
+    t=gpu?await api('/api/health/gpu-report',{errors:gpu.errors,lost:gpu.lost}):await api('/api/health/test');
+  }catch(e){return}
+  if(t.running){
+    if(!running){running=true;H&&render()}
+    $('#testpanel').classList.remove('hide');
+    if(t.kind==='gpu'&&!gpu&&!t.stop)startGpuLoad();
+    if(gpu&&(t.stop||gpu.lost)){if(gpu.lost)api('/api/health/gpu-report',{errors:gpu.errors,lost:gpu.lost}).then(()=>api('/api/health/stop',{}));stopGpuLoad()}
+    const s=t.sample||{},bits=[`${Math.floor(t.elapsed/60)}:${String(Math.floor(t.elapsed%60)).padStart(2,'0')} of ${Math.round(t.seconds/60*10)/10} min`];
+    if(s.temp!=null)bits.push(Math.round(s.temp)+' °C');
+    if(s.perf!=null)bits.push(Math.round(s.perf)+' % of base speed');
+    if(s.usage!=null)bits.push(Math.round(s.usage)+' % load');
+    bits.push((t.errors||0)+' errors');
+    if(s.card)bits.push('testing '+s.card);
+    if(gpu&&document.hidden)bits.push('keep this window visible!');
+    $('#t-title').textContent=(t.kind==='cpu'?'Processor':'Graphics')+' load test running';
+    $('#t-status').textContent=bits.join(' · ');
+    $('#t-bar').style.width=Math.min(100,t.elapsed/t.seconds*100)+'%';
+  }else if(running){
+    running=false;stopGpuLoad();$('#testpanel').classList.add('hide');toast(t.last||'Test finished');check();
+  }
+}
+document.body.addEventListener('click',async e=>{
+  const t=e.target.closest('[data-test],[data-driver],[data-elevate]');if(!t)return;
+  if(t.dataset.test){
+    const kind=t.dataset.test,min=+t.dataset.min;
+    if(!confirm(`Run a ${min} minute ${kind==='cpu'?'processor':'graphics'} load test?\n\nThe fans will get loud and the PC may feel slow. Plug in the charger, save your work and stay on this page. You can stop it any time.`))return;
+    try{await api('/api/health/test',{kind,minutes:min,luid:kind==='gpu'?t.dataset.id.slice(3):''});await pollTest();window.scrollTo({top:0,behavior:'smooth'})}catch(x){toast(x.message)}
+  }else if(t.dataset.driver!==undefined){
+    try{const r=await api('/api/health/driver',{});toast(r.via==='winget'?'Follow the installer window, then press Re-check':'Download PawnIO from the page that opened, then press Re-check')}catch(x){toast(x.message)}
+  }else elevate();
+});
+$('#recheck').onclick=check;
+$('#t-stop').onclick=async()=>{stopGpuLoad();try{await api('/api/health/stop',{})}catch(e){}};
+setInterval(pollTest,2000);
+boot();check();pollTest();
+</script>
+</body>
+</html>

@@ -38,6 +38,13 @@
 ### Installs *(opt-in)*
 - **Install monitor (like IObit's)** – watches Windows' list of installed programs and the installers while they run, and logs every **install, update and removal** with time, version and publisher. Each install gets a **footprint**: the folders, auto-start entries, services, scheduled tasks, Start menu shortcuts and registry keys it added. After an uninstall RamCapper reports **leftovers** that are still on the PC. Browse all installed programs (sortable, hideable columns), open their folders or start their own uninstaller. Everything is read-only – nothing is deleted.
 
+### Health
+- **One verdict per part** – each disk, the processor, each graphics card, the battery and the power supply show **Good / Warning / Problem / Can't measure**, with what was measured, what it should be and what to do.
+- **Disks** – NVMe health log and SATA SMART table (wear, bad sectors, temperature, power-on hours), free space and Windows' drive error log. No administrator rights needed.
+- **Graphics** – temperature, throttling and driver resets. **Battery** – capacity left compared with new, charge cycles. **Power** – unexpected shutdowns (software cannot test a power supply).
+- **Optional 5 / 10 minute load tests** – processor (every core, each result checked) and graphics (heavy WebGL load, wrong-pixel check). Plugged in only, with a Stop button and automatic stop when too hot. The browser decides which graphics card runs the test; RamCapper measures which one it was.
+- **CPU temperature (AMD Ryzen)** – needs the free, signed [PawnIO](https://pawnio.eu) driver. Nothing is installed unless you press the button, which runs `winget install --id namazso.PawnIO`; reading it needs administrator rights.
+
 ### Storage *(opt-in)*
 - Scan a drive or folder to see what takes the most space: drill-down folders, largest files, breakdown by file type. Read-only.
 
@@ -91,7 +98,7 @@ This installs the dependencies and runs PyInstaller. The result is **`dist\RamCa
 pip install -r requirements.txt pyinstaller
 python -m PyInstaller --noconfirm --clean --onefile --noconsole ^
     --icon assets\ramcapper.ico --name RamCapper ^
-    --add-data "web;web" --add-data "assets\oui.json.gz;assets" ramcapper.py
+    --add-data "web;web" --add-data "assets\oui.json.gz;assets" --add-data "assets\pawnio;assets\pawnio" ramcapper.py
 ```
 
 Flag notes: `--onefile` produces the portable exe, `--noconsole` hides the console window, `--add-data` bundles the UI (`web/`) and the MAC-vendor database next to the code (Windows uses `;` as the separator).
@@ -158,6 +165,7 @@ You can also restart as administrator and move the data folder from the **Settin
 
 ```
 ramcapper.py      backend: sampler, limiter, network/storage modules, HTTP server
+health.py         health checks: disk / CPU / GPU / battery readers, verdicts, load tests (check: python tools/test_health.py)
 web/              dashboard: one page per tab (index, limiter, network, storage, events, settings) + shared app.css / app.js
 assets/           icon source (SVG), .ico and .png, MAC-vendor database (oui.json.gz)
 tools/            helper scripts (icon generation, make_oui.py to refresh the vendor database from the IEEE registry)
@@ -166,6 +174,8 @@ run*.bat kill.bat launchers for the source version
 ```
 
 ## Antivirus warnings
+
+The optional CPU temperature driver (PawnIO) is not part of RamCapper.exe: it is installed only if you ask for it, from its publisher through winget, and can be removed in Apps & features. A few security products may still dislike hardware-access drivers.
 
 `RamCapper.exe` is an **unsigned** program packaged with PyInstaller, and unsigned PyInstaller executables are a common source of antivirus *false positives*. RamCapper also does things monitoring tools legitimately do (trim and end other processes, read per-process network/GPU counters, optionally scan your LAN or add firewall rules), which some heuristics dislike. What it does to stay out of the way:
 
@@ -177,6 +187,8 @@ run*.bat kill.bat launchers for the source version
 If your antivirus still complains: check the SHA-256 in the release notes matches your download, read or build the source yourself (see *How to compile*), add an exclusion for the exe, and – best of all – report it as a false positive to your vendor (most have a web form). A code-signing certificate is the real long-term fix and is on the wishlist.
 
 ## License
+
+The `assets/pawnio` sensor module is a separate, unmodified work by namazso under the **LGPL-2.1-or-later** (licence and source link in that folder).
 
 RamCapper is **source-available, free for non-commercial use**, under the [PolyForm Noncommercial License 1.0.0](LICENSE).
 

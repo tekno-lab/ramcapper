@@ -1,0 +1,6 @@
+Unmodified files from PawnIO.Modules 0.2.12 (c) namazso, LGPL-2.1-or-later (see COPYING).
+https://github.com/namazso/PawnIO.Modules/releases/tag/0.2.12
+Source of the module: AMDFamily17.p in that repository. RamCapper only calls its read function ioctl_read_smn.
+
+AMDFamily17.bin  sha256 dae74615761b78bdf064dfb3e136252ddcc6fc727d88f14738d0e5800d427a91
+COPYING  sha256 1e7e6bae5a5bde32f1ae5a7c37a082d1ab03cf89354f7f936ac40be9e39a6531

@@ -26,6 +26,8 @@ from urllib.parse import parse_qs, urlparse
 
 import psutil
 
+import health
+
 try:                                    # before any window exists, so the notch is drawn at native resolution
     ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))      # per-monitor v2
 except Exception:
@@ -34,10 +36,14 @@ except Exception:
     except Exception:
         pass
 
-VERSION = "1.11.1"
+VERSION = "1.12.0"
 FROZEN = getattr(sys, "frozen", False)
 HERE = getattr(sys, "_MEIPASS", None) or os.path.dirname(os.path.abspath(__file__))   # bundled resources
 APP_DIR = os.path.dirname(sys.executable) if FROZEN else os.path.dirname(os.path.abspath(__file__))
+health.RES = HERE
+health.read_adapters = lambda: _gpu_adapters()
+health.on_result = lambda title, text: log_event("health", title, text)
+health.read_load = lambda: {luid: v["util"] for luid, v in dict(GPU.live).items()}
 
 
 POINTERS = [os.path.join(APP_DIR, "datadir.txt"),
@@ -2217,6 +2223,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, installs_payload())
             if u.path == "/api/install":
                 return self._send(200, install_info())
+            if u.path == "/api/health":
+                return self._send(200, health.check())
+            if u.path == "/api/health/test":
+                return self._send(200, health.Test.poll())
             if u.path == "/api/gpu":
                 return self._send(200, gpu_payload())
             if u.path == "/api/shortcuts":
@@ -2292,6 +2302,20 @@ class Handler(BaseHTTPRequestHandler):
                     Net.force_ident = True      # a manual scan re-identifies every device
                     threading.Thread(target=net_scan, daemon=True).start()
                 return self._send(200, {})
+            if path == "/api/health/test":
+                try:
+                    health.Test.start(str(body.get("kind", "")), float(body.get("minutes", 5)) * 60, str(body.get("luid", "")) or None)
+                except (ValueError, TypeError) as e:
+                    return self._send(400, {"error": str(e)})
+                return self._send(200, health.Test.poll())
+            if path == "/api/health/stop":
+                health.Test.stop()
+                return self._send(200, {})
+            if path == "/api/health/gpu-report":
+                health.Test.gpu_report(body)
+                return self._send(200, health.Test.poll())
+            if path == "/api/health/driver":
+                return self._send(200, {"via": health.install_driver()})
             if path == "/api/installs/uninstall":
                 try:
                     uninstall_program(str(body.get("id", "")))
@@ -2988,6 +3012,9 @@ def _gpu_adapters():
         class CL(ctypes.Structure):
             _fields_ = [("h", wintypes.UINT)]
 
+        class PERF(ctypes.Structure):          # D3DKMT_ADAPTER_PERFDATA: what Task Manager reads the GPU temperature from
+            _fields_ = [("phys", wintypes.ULONG)] + [(n, ctypes.c_ulonglong) for n in ("mem", "memmax", "memoc", "membw", "pciebw")] +                        [("fan", wintypes.ULONG), ("power", wintypes.ULONG), ("temp", wintypes.ULONG), ("state", ctypes.c_ubyte)]
+
         e = ENUM(0, None)
         g.D3DKMTEnumAdapters2(ctypes.byref(e))
         n = max(1, min(int(e.n), 64))
@@ -2999,7 +3026,10 @@ def _gpu_adapters():
                 r = REG()
                 q = QRY(a.h, 8, ctypes.cast(ctypes.byref(r), ctypes.c_void_p), ctypes.sizeof(r))      # KMTQAITYPE_ADAPTERREGISTRYINFO
                 name = r.name if g.D3DKMTQueryAdapterInfo(ctypes.byref(q)) == 0 and r.name else "Basic render adapter (software)"
-                out[f"0x{a.high & 0xFFFFFFFF:08X}_0x{a.low:08X}"] = {"name": name, "vram": 0}
+                p = PERF()
+                q = QRY(a.h, 62, ctypes.cast(ctypes.byref(p), ctypes.c_void_p), ctypes.sizeof(p))      # KMTQAITYPE_ADAPTERPERFDATA
+                temp = p.temp / 10 if g.D3DKMTQueryAdapterInfo(ctypes.byref(q)) == 0 and p.temp else None      # tenths of a degree
+                out[f"0x{a.high & 0xFFFFFFFF:08X}_0x{a.low:08X}"] = {"name": name, "vram": 0, "temp": temp}
                 g.D3DKMTCloseAdapter(ctypes.byref(CL(a.h)))
     except Exception as ex:
         print("gpu adapters error:", ex, file=sys.stderr)

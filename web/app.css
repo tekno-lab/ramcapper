@@ -196,3 +196,5 @@ td.r{white-space:nowrap}
 .badge.ours{color:var(--accent);border-color:var(--accent)}
 
 .k.install{color:#e5609a}
+
+.k.health{color:var(--ok)}

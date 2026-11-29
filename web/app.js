@@ -28,6 +28,7 @@ const mod=n=>!!(S.cfg&&S.cfg.modules&&S.cfg.modules[n]);
 /* ---------------------------------------------------------------- shell */
 const NAV=[
   ['index','/','Memory','<rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 11v2M11 11v2M15 11v2M7 17v2M11 17v2M15 17v2"/>'],
+  ['health','/health.html','Health','<path d="M3 12h4l2-6 4 12 2-6h6"/>'],
   ['limiter','/limiter.html','Limiter','<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>'],
   ['network','/network.html','Network','<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/>'],
   ['gpu','/gpu.html','GPU','<rect x="2.5" y="7" width="19" height="10" rx="2"/><circle cx="14.5" cy="12" r="2.6"/><path d="M6 10.5h3M6 13.5h2"/>'],
@@ -167,7 +168,7 @@ async function loadInfo(){
 }
 async function loadEvents(){
   try{const ev=await api('/api/events');
-    if(S.lastEv!=null)ev.filter(e=>e.id>S.lastEv&&['notify','kill','auto','net','install'].includes(e.kind)).reverse().forEach(e=>toast(`${e.app}: ${e.detail}`));
+    if(S.lastEv!=null)ev.filter(e=>e.id>S.lastEv&&['notify','kill','auto','net','install','health'].includes(e.kind)).reverse().forEach(e=>toast(`${e.app}: ${e.detail}`));
     if(ev.length)S.lastEv=Math.max(S.lastEv||0,ev[0].id);else if(S.lastEv==null)S.lastEv=0;
     window.onEvents&&window.onEvents(ev)}catch(e){}
 }
