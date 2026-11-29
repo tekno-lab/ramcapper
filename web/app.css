@@ -167,7 +167,7 @@ tr.clk{cursor:pointer}
 th.sortable{cursor:pointer;user-select:none}
 th.sortable:hover{color:var(--text)}
 th .arr{margin-left:5px;font-size:9px;color:var(--accent)}
-th .colbtn{display:inline-grid;place-items:center;width:22px;height:22px;margin-left:8px;border-radius:6px;cursor:pointer;color:var(--muted);font-size:15px;line-height:1;vertical-align:middle;letter-spacing:0;text-transform:none}
+th .colbtn{display:inline-grid;place-items:center;width:22px;height:22px;margin:-5px 0 -5px 8px;border-radius:6px;cursor:pointer;color:var(--muted);font-size:15px;line-height:1;vertical-align:middle;letter-spacing:0;text-transform:none}
 th .colbtn:hover{background:var(--panel3);color:var(--text)}
 .pop{position:fixed;z-index:60;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);padding:8px;min-width:200px;font-size:13px}
 .pop h4{margin:2px 8px 6px;font-size:11px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--muted)}
@@ -180,8 +180,19 @@ th .colbtn:hover{background:var(--panel3);color:var(--text)}
 th{white-space:nowrap}
 td.r{white-space:nowrap}
 
-/* wide tables scroll inside their card instead of pushing the page (and the side panel) off-screen */
-.card:has(table):not(:has(.cb)){overflow-x:auto}
+/* wide tables scroll inside their card (app.js wraps them), so the card keeps its padding; row buttons stay pinned in view */
+.tw{overflow-x:auto}
+.tw .act{position:sticky;right:0;background:var(--panel)}
+.tw tbody tr:hover td.act{background:color-mix(in srgb,var(--panel2) 70%,var(--panel))}
+.tw.scrolls .act{box-shadow:-10px 0 10px -8px rgba(0,0,0,.5)}
+td.nw{white-space:nowrap}
+td.fill{width:100%;max-width:0}
+td.fill .pathcell{max-width:none}
+.grid2>*{min-width:0}
+.grid2>.card+.card{margin-top:0}
+div.sub+.badge{margin-left:0}
+@media(max-width:1400px){th,td{padding-left:8px;padding-right:8px}.tw .btn.sm{padding-left:8px;padding-right:8px}}
+@media(max-width:1200px){th[data-col=mem],th[data-col=bw]{width:130px!important}}
 .main{min-width:0}
 .drawer{width:min(640px,100vw)}
 .drawer table{table-layout:fixed}

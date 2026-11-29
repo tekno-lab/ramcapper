@@ -112,7 +112,7 @@ const connDT=DataTable($('#conn-t'),{key:'conns',sort:'app',dir:1,empty:'No conn
   {id:'local',label:'Local',val:c=>c.l+':'+c.lp,first:'asc',render:c=>`${esc(c.l)}:${c.lp}`},
   {id:'remote',label:'Remote',val:c=>c.r?c.r+':'+c.rp:'',first:'asc',render:c=>c.r?esc(c.r)+':'+c.rp+(c.host?` <span class="sub">${esc(c.host)}</span>`:'')+(c.scope==='lan'?'<span class="badge">LAN</span>':''):'<span class="sub">—</span>'},
   {id:'state',label:'State',val:c=>c.st||'',first:'asc',render:c=>`<span class="sub">${esc(c.st||'')}</span>`},
-  {id:'act',label:'',th:'r',td:'r',fixed:true,render:c=>c.pid>4&&!isProtected(c.proc)?`<button class="btn sm danger" data-cpid="${c.pid}" data-cname="${esc(c.proc)}" title="End process ${c.pid} (${esc(c.proc)})">End</button>`:''},
+  {id:'act',label:'',th:'r',td:'r',fixed:true,pin:true,render:c=>c.pid>4&&!isProtected(c.proc)?`<button class="btn sm danger" data-cpid="${c.pid}" data-cname="${esc(c.proc)}" title="End process ${c.pid} (${esc(c.proc)})">End</button>`:''},
 ]});
 let bwMax=1;
 const appDT=DataTable($('#app-t'),{key:'netapps',sort:'bw',dir:-1,empty:'No active connections',limit:40,
@@ -126,7 +126,7 @@ const appDT=DataTable($('#app-t'),{key:'netapps',sort:'bw',dir:-1,empty:'No acti
   {id:'c',label:'Connections',th:'r',td:'r',val:a=>a.c,render:a=>a.c},
   {id:'hosts',label:'Remote hosts',th:'r',td:'r',off:true,val:a=>a.hosts,render:a=>a.hosts},
   {id:'limit',label:'Limit',render:a=>netRulesFor(a.n).map(r=>`<span class="pill ${r.enabled?'':'off'}">${r.mode==='block'?'blocked':'↑ '+fmtRate(r.kbps)}</span>`).join(' ')},
-  {id:'act',label:'Actions',th:'r',td:'r',fixed:true,render:a=>isProtected(a.n)?'':`<button class="btn sm" data-nlimit="${esc(a.n)}">Limit</button> <button class="btn sm" data-nblock="${esc(a.n)}">Block</button> <button class="btn sm danger" data-nkill="${esc(a.n)}">Kill</button>`},
+  {id:'act',label:'Actions',th:'r',td:'r',fixed:true,pin:true,render:a=>isProtected(a.n)?'':`<button class="btn sm" data-nlimit="${esc(a.n)}">Limit</button> <button class="btn sm" data-nblock="${esc(a.n)}">Block</button> <button class="btn sm danger" data-nkill="${esc(a.n)}">Kill</button>`},
 ]});
 function renderConns(){
   const d=S.net;if(!d)return;

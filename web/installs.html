@@ -75,17 +75,17 @@ const logDT=DataTable($('#log-t'),{key:'instlog',sort:'when',dir:-1,empty:'Nothi
   {id:'name',label:'Program',fixed:true,val:r=>r.name,first:'asc',render:r=>`<div class="name">${avatar(r.name,r.pid)}<b>${esc(r.name)}</b></div>`},
   {id:'ver',label:'Version',val:r=>r.version,first:'asc',render:r=>esc(r.version||'–')+(r.detail&&r.detail.old_version?` <span class="sub">(was ${esc(r.detail.old_version)})</span>`:'')},
   {id:'pub',label:'Publisher',off:true,val:r=>r.publisher,first:'asc',render:r=>esc(r.publisher||'–')},
-  {id:'info',label:'Details',th:'r',td:'r',fixed:true,render:r=>{const d=r.detail||{},fp=d.footprint||{},n=Object.values(fp).reduce((a,v)=>a+v.length,0),lf=(d.leftovers||[]).length;
+  {id:'info',label:'Details',th:'r',td:'r',fixed:true,pin:true,render:r=>{const d=r.detail||{},fp=d.footprint||{},n=Object.values(fp).reduce((a,v)=>a+v.length,0),lf=(d.leftovers||[]).length;
     return r.kind==='uninstalled'?`<button class="btn sm" data-log="${r.id}">${lf?lf+' leftover'+(lf>1?'s':''):'Leftovers…'}</button>`:`<button class="btn sm" data-log="${r.id}">${n?n+' change'+(n>1?'s':''):'Details'}</button>`}},
 ]});
 const progDT=DataTable($('#prog-t'),{key:'instprogs',sort:'ts',dir:-1,empty:'No programs found',limit:500,cols:[
   {id:'name',label:'Program',fixed:true,val:r=>r.name,first:'asc',render:r=>`<div class="name">${avatar(r.name,r.id)}<b>${esc(r.name)}</b>${r.recent?'<span class="badge new">NEW</span>':''}</div>`},
   {id:'pub',label:'Publisher',val:r=>r.publisher,first:'asc',render:r=>esc(r.publisher||'–')},
   {id:'ver',label:'Version',val:r=>r.version,first:'asc',render:r=>esc(r.version||'–')},
-  {id:'date',label:'Installed',val:r=>r.ts,render:r=>fmtDay(r.ts)},
+  {id:'date',label:'Installed',td:'nw',val:r=>r.ts,render:r=>fmtDay(r.ts)},
   {id:'size',label:'Size',th:'r',td:'r',val:r=>r.size,render:r=>r.size?fmtB(r.size):'<span class="sub">–</span>'},
   {id:'loc',label:'Location',off:true,val:r=>r.location,first:'asc',render:r=>r.location?`<div class="pathcell" title="${esc(r.location)}">&lrm;${esc(r.location)}</div>`:'<span class="sub">–</span>'},
-  {id:'act',label:'Actions',th:'r',td:'r',fixed:true,render:r=>`${r.location?`<button class="btn sm" data-open="${esc(r.location)}">Open folder</button> `:''}${r.can_uninstall?`<button class="btn sm danger" data-un="${esc(r.id)}" data-nm="${esc(r.name)}">Uninstall…</button>`:''}`},
+  {id:'act',label:'Actions',th:'r',td:'r',fixed:true,pin:true,render:r=>`${r.location?`<button class="btn sm" data-open="${esc(r.location)}">Open folder</button> `:''}${r.can_uninstall?`<button class="btn sm danger" data-un="${esc(r.id)}" data-nm="${esc(r.name)}">Uninstall…</button>`:''}`},
 ]});
 function renderAll(){
   const d=D;if(!d||!d.enabled)return;

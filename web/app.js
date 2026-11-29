@@ -54,6 +54,12 @@ document.body.insertAdjacentHTML('afterbegin',`
 document.body.insertAdjacentHTML('beforeend','<div class="toast" id="toast"></div>');
 document.title=(document.body.dataset.title||'RamCapper')+' · RamCapper';
 
+/* each table gets its own scroll box; "scrolls" marks the ones that are wider than their card */
+document.addEventListener('DOMContentLoaded',()=>{
+  const ro=new ResizeObserver(es=>es.forEach(e=>{const w=e.target.closest('.tw');w.classList.toggle('scrolls',w.scrollWidth>w.clientWidth+1)}));
+  $$('main table').forEach(t=>{const w=document.createElement('div');w.className='tw';t.replaceWith(w);w.append(t);ro.observe(w);ro.observe(t)});
+});
+
 /* ---------------------------------------------------------------- charts */
 const gapSeconds=d=>Math.max((d.bucket||5)*3,30);         // a hole longer than this in the recorded samples is a real gap
 function drawChart(cv,d,o={}){
@@ -225,7 +231,7 @@ function DataTable(table,o){
   const dt={rows:[],
     head(){
       const v=vis();
-      tr.innerHTML=v.map((c,i)=>`<th class="${c.th||''}${c.val?' sortable':''}" data-col="${c.id}"${c.w?` style="width:${c.w}"`:''}${c.tip?` title="${esc(c.tip)}"`:''}>${c.label}${st.sort===c.id?`<span class="arr">${st.dir<0?'▼':'▲'}</span>`:''}${i===v.length-1?'<span class="colbtn" title="Show or hide columns">⋮</span>':''}</th>`).join('');
+      tr.innerHTML=v.map((c,i)=>`<th class="${c.th||''}${c.val?' sortable':''}${c.pin?' act':''}" data-col="${c.id}"${c.w?` style="width:${c.w}"`:''}${c.tip?` title="${esc(c.tip)}"`:''}>${c.label}${st.sort===c.id?`<span class="arr">${st.dir<0?'▼':'▲'}</span>`:''}${i===v.length-1?'<span class="colbtn" title="Show or hide columns">⋮</span>':''}</th>`).join('');
     },
     body(){
       let rows=dt.rows.slice();
@@ -235,7 +241,7 @@ function DataTable(table,o){
         return r*d||(o.tie?o.tie(a,b):0)})}
       if(o.limit)rows=rows.slice(0,o.limit);
       const v=vis();
-      tb.innerHTML=rows.map(r=>`<tr ${o.rowAttr?o.rowAttr(r):''}>${v.map(c=>`<td class="${c.td||''}${c.cls?' '+c.cls(r):''}">${c.render(r)}</td>`).join('')}</tr>`).join('')
+      tb.innerHTML=rows.map(r=>`<tr ${o.rowAttr?o.rowAttr(r):''}>${v.map(c=>`<td class="${c.td||''}${c.cls?' '+c.cls(r):''}${c.pin?' act':''}">${c.render(r)}</td>`).join('')}</tr>`).join('')
         ||`<tr><td colspan="${v.length}" class="sub">${o.empty||'Nothing to show'}</td></tr>`;
     },
     render(rows){dt.rows=rows;dt.body()},

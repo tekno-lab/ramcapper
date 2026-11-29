@@ -26,7 +26,7 @@
       </div>
       <div class="sub" id="st-prog" style="margin-top:10px"></div>
     </div>
-    <div id="st-result" class="hide">
+    <div id="st-result" class="hide" style="margin-top:16px">
       <div class="card">
         <div class="sub" id="st-crumb" style="margin-bottom:10px"></div>
         <table><thead><tr><th>Name</th><th style="width:300px">Size</th><th class="r">Files</th><th class="r"></th></tr></thead><tbody id="st-rows"></tbody></table>
@@ -79,7 +79,7 @@ function renderNode(){
 }
 function renderSummary(){
   const s=S.st.sum;
-  $('#st-top').innerHTML=s.top.slice(0,25).map((f,i)=>`<tr><td><div class="pathcell" title="${esc(f.path)}">&lrm;${esc(f.path)}</div></td><td class="r" style="white-space:nowrap">${fmtB(f.size)}</td><td class="r"><button class="btn sm" data-rf="${i}">Show</button></td></tr>`).join('');
+  $('#st-top').innerHTML=s.top.slice(0,25).map((f,i)=>`<tr><td class="fill"><div class="pathcell" title="${esc(f.path)}">&lrm;${esc(f.path)}</div></td><td class="r" style="white-space:nowrap">${fmtB(f.size)}</td><td class="r"><button class="btn sm" data-rf="${i}">Show</button></td></tr>`).join('');
   const tm=Math.max(1,s.types[0]?.bytes||1);
   $('#st-types').innerHTML=s.types.map((t,i)=>`<tr><td><b>${esc(t.ext)}</b> <span class="sub">${t.count.toLocaleString()} files</span><div class="bar"><i style="width:${t.bytes/tm*100}%;background:${COLORS_ST[i%7]}"></i></div></td><td class="r" style="white-space:nowrap">${fmtB(t.bytes)}</td></tr>`).join('');
 }

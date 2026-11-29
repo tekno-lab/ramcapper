@@ -36,7 +36,7 @@ except Exception:
     except Exception:
         pass
 
-VERSION = "1.14.0"
+VERSION = "1.14.1"
 FROZEN = getattr(sys, "frozen", False)
 HERE = getattr(sys, "_MEIPASS", None) or os.path.dirname(os.path.abspath(__file__))   # bundled resources
 APP_DIR = os.path.dirname(sys.executable) if FROZEN else os.path.dirname(os.path.abspath(__file__))
@@ -3448,8 +3448,8 @@ def _pill_thread():
         txt, until = PILL["flash"]
         if txt and time.time() < until:
             if g:
-                text(g, "⚡ " + txt, px, y, iw, S_(34), "bold", "accent", wrap=True)
-            y += S_(36)
+                text(g, "⚡ " + txt, px, y, iw, S_(70), "bold", "accent", wrap=True)      # room for four lines: the whole message
+            y += S_(72)
         elif d["top"]:
             name, rss = d["top"]
             if g:
