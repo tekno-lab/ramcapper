@@ -36,7 +36,7 @@ except Exception:
     except Exception:
         pass
 
-VERSION = "1.15.0"
+VERSION = "1.15.1"
 FROZEN = getattr(sys, "frozen", False)
 HERE = getattr(sys, "_MEIPASS", None) or os.path.dirname(os.path.abspath(__file__))   # bundled resources
 APP_DIR = os.path.dirname(sys.executable) if FROZEN else os.path.dirname(os.path.abspath(__file__))
@@ -2225,6 +2225,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, install_info())
             if u.path == "/api/health":
                 return self._send(200, health.check())
+            if u.path == "/api/health/progress":
+                return self._send(200, health.check_progress())
             if u.path == "/api/health/test":
                 return self._send(200, health.Test.poll())
             if u.path == "/api/gpu":

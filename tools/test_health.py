@@ -174,6 +174,22 @@ assert (tile["value"], tile["level"], tile["note"]) == ("84 °C", None, f"lowest
 assert len(list(readings)) == 1                              # one reading up front plus one per second
 h.read_disks, h.SENSOR.read, h.events, h.nvidia, h.battery_report, h.read_adapters = saved
 
+# the progress bar only moves forward, names each step, stays under 100 % while checking and ends there
+h._cache.clear()
+h.read_disks, h.events, h.nvidia, h.battery_report = lambda: [], lambda *a, **k: [], lambda: {}, lambda: {}
+h.SENSOR.read = lambda: (50.0, "ok")
+seen = []
+real_percent, h.psutil.cpu_percent = h.psutil.cpu_percent, lambda *a: seen.append(h.check_progress()) or 5.0
+h.nvidia = lambda: seen.append(h.check_progress()) or {}
+h.check()
+h.psutil.cpu_percent = real_percent
+done = [p["done"] for p in seen]
+assert len(seen) == h.WATCH + 1 and done == sorted(done) and done[-1] < 1 and all(p["step"] for p in seen), seen
+assert h.check_progress() == {"done": 1.0, "step": "Done"} and h.running["expected"] >= h.WATCH
+h.running.update(since=0.0, expected=10, step="Checking the drives")      # a slow PC: the bar waits just short of the end
+assert h.check_progress()["done"] == 0.95
+h.read_disks, h.SENSOR.read, h.events, h.nvidia, h.battery_report, h.read_adapters = saved
+
 # each card says what it checked and where the limits are, matching the verdicts for that particular part
 rows = lambda c: {r[0]: r[1:] for r in c["criteria"]}
 assert rows(h.judge_disk(dict(disk, smart=None, nvme=nv)))["Temperature"] == ["70 °C or more", "80 °C or more"]

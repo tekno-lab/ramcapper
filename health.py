@@ -837,8 +837,21 @@ class Test:
 
 
 # ---------------------------------------------------------------- the check
+running = {"since": 0.0, "expected": None, "step": ""}     # the check in progress; expected = seconds it should take, once known
+
+
+def check_progress():
+    """For the page's progress bar: how far the check is, judged by the clock so it keeps moving, and what it is doing."""
+    r = dict(running)
+    if r["step"] == "Done":
+        return {"done": 1.0, "step": "Done"}
+    done = min(0.95, (time.time() - r["since"]) / r["expected"]) if r["expected"] else 0.0
+    return {"done": done, "step": r["step"]}
+
+
 def check():
     cards, sensor = [], ""
+    running.update(since=time.time(), expected=None, step="Reading the processor")
 
     def section(kind, title, build):
         try:
@@ -854,7 +867,11 @@ def check():
         temp, sensor = SENSOR.read()
         temps, loads = [temp], []
         # the reading jumps with every brief spike and fades slowly, so watch it for a while; without a sensor don't make anyone wait
-        for _ in range(WATCH if temp is not None else 0):
+        # typical seconds: the temperature watch, about 1 for drives and graphics, 3 for a battery report that isn't cached
+        report = psutil.sensors_battery() is not None and time.time() - _cache.get("battery", (0, None))[0] > 600
+        running["expected"] = (WATCH if temp is not None else 0.5) + 1 + (3 if report else 0)
+        for second in range(WATCH if temp is not None else 0):
+            running["step"] = f"Watching the processor temperature: {WATCH - second} s left"
             loads.append(psutil.cpu_percent(1))
             temps.append(SENSOR.read()[0])
         usage = sum(loads) / len(loads) if loads else psutil.cpu_percent(0.5)
@@ -868,6 +885,7 @@ def check():
                            "whea_warnings": sum(1 for e in whea or [] if e["level"] == 3), "test": Test.results.get("cpu")})]
 
     def storage():
+        running["step"] = "Checking the drives"
         disks = read_disks()
         letters = {v["letter"]: d["number"] for d in disks for v in d["volumes"]}
         per, gone = cached("diskev", 300, lambda: disk_events({d["number"] for d in disks}, letters))
@@ -876,7 +894,8 @@ def check():
         return [judge_gone(gone)] if gone else []
 
     def graphics():
-        resets = cached("tdr", 300, lambda: events("Display", (4101,)))
+        running["step"] = "Checking the graphics cards"
+        resets =cached("tdr", 300, lambda: events("Display", (4101,)))
         nv = nvidia()
         return [judge_gpu({"luid": luid, "name": a["name"], "vram": a.get("vram"), "temp": a.get("temp"), "nv": nv.get(a["name"]),
                            "driver_resets": len(resets or []), "test": Test.results.get("gpu" + luid)})
@@ -886,6 +905,7 @@ def check():
         bat = psutil.sensors_battery()
         if bat is None:
             return []
+        running["step"] = "Checking the battery"
         rep = cached("battery", 600, battery_report)
         return [judge_battery({"percent": bat.percent, "plugged": bat.power_plugged, **rep})]
 
@@ -894,5 +914,6 @@ def check():
     section("disk", "Drives", storage)
     section("gpu", "Graphics", graphics)
     section("battery", "Battery", power)
+    running["step"] = "Done"
     overall = max((c["status"] for c in cards), key=RANK.get, default=UNKNOWN)
     return {"checked": time.time(), "overall": overall, "cards": cards, "sensor": sensor}

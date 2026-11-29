@@ -11,6 +11,11 @@
 #overall{display:flex;gap:18px;align-items:center;padding:20px 22px;border-radius:18px;border:1px solid color-mix(in srgb,var(--c) 40%,var(--line2));
   background:linear-gradient(110deg,color-mix(in srgb,var(--c) 16%,var(--panel)),var(--panel) 65%)}
 #overall b{font-size:21px;display:block}
+.checkbar{height:8px;border-radius:99px;background:var(--panel3);overflow:hidden;margin-top:10px}
+.checkbar i{display:block;height:100%;width:0;border-radius:99px;background:var(--grad);transition:width .4s linear;animation:working .9s ease-in-out infinite alternate}
+@keyframes working{to{opacity:.55}}
+@media(prefers-reduced-motion:reduce){.checkbar i{transition:none;animation:none}}
+#c-pct{min-width:42px;text-align:right;font-variant-numeric:tabular-nums}
 .hico{width:42px;height:42px;flex:none;border-radius:12px;display:grid;place-items:center;color:var(--c);background:color-mix(in srgb,var(--c) 15%,transparent)}
 .hico svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .chips{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
@@ -137,9 +142,18 @@ function render(){
     return list.length?`<section class="${cls}"><h2 class="grp">${name}</h2><div class="hgrid">${list.map(cardHtml).join('')}</div></section>`:''}).join('');
   $('#when').textContent='Checked '+new Date(H.checked*1000).toLocaleTimeString();
 }
+async function showProgress(){
+  try{const p=await api('/api/health/progress'),bar=$('#c-bar');if(!bar)return;
+    const pc=Math.round(p.done*100);bar.style.width=pc+'%';bar.parentNode.setAttribute('aria-valuenow',pc);$('#c-pct').textContent=pc+' %';$('#c-step').textContent=p.step}catch(e){}
+}
 async function check(){
   $('#recheck').disabled=true;$('#recheck').textContent='Checking…';
-  try{H=await api('/api/health');render()}catch(e){$('#overall').innerHTML=`<div><b>The health check failed</b><span class="sub">${esc(e.message)}</span></div>`}
+  $('#overall').className='h-unknown';
+  $('#overall').innerHTML=`${icon_('pulse')}<div class="grow"><b>Checking this PC…</b><span class="sub" id="c-step">Starting…</span>
+    <div class="checkbar" role="progressbar" aria-label="Health check progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="c-bar"></i></div></div><span class="sub" id="c-pct">0 %</span>`;
+  const timer=setInterval(showProgress,400);
+  try{const r=await api('/api/health');clearInterval(timer);H=r;render()}
+  catch(e){clearInterval(timer);$('#overall').innerHTML=`<div><b>The health check failed</b><span class="sub">${esc(e.message)}</span></div>`}
   $('#recheck').disabled=false;$('#recheck').textContent='Re-check';
 }
 
@@ -216,7 +230,6 @@ document.body.addEventListener('click',async e=>{
 });
 $('#recheck').onclick=check;
 $('#t-stop').onclick=async()=>{stopGpuLoad();try{await api('/api/health/stop',{})}catch(e){}};
-$('#overall').innerHTML=`${icon_('pulse')}<div><b>Checking this PC…</b><span class="sub">This takes up to 20 seconds.</span></div>`;
 setInterval(pollTest,2000);
 boot();check();pollTest();
 </script>
