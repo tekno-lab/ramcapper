@@ -23,6 +23,7 @@ GOOD, WARN, BAD, UNKNOWN = "good", "warn", "bad", "unknown"
 RANK = {UNKNOWN: 0, GOOD: 1, WARN: 2, BAD: 3}
 NOWIN = 0x08000000
 GB = 1024 ** 3
+WATCH = 10          # seconds the check watches the CPU temperature
 
 # set by the application
 RES = os.path.dirname(os.path.abspath(__file__))   # folder that holds assets/
@@ -167,13 +168,18 @@ def judge_cpu(d):
     busy = (d.get("usage") or 0) >= 40
     if not busy:                                                # nearly idle: it should be well below its limit
         warn, bad = (limit - 15, limit) if lim["by_design"] else (max(70, limit - 30), limit - 10)
-    now = None if temp is None else BAD if temp >= bad else WARN if (temp >= warn if busy else temp > warn) else None
-    tiles = [tile("Temperature", "—" if temp is None else temp_text(temp), temp, now, "not available" if temp is None else ""),
+    low = d.get("temp_low")                                     # lowest reading while watched: at light load a brief spike isn't a fault
+    judged = temp if busy or low is None else low
+    now = None if judged is None else BAD if judged >= bad else WARN if (judged >= warn if busy else judged > warn) else None
+    note = "not available" if temp is None else "" if low is None else f"lowest {low:.0f} °C in {WATCH} s"
+    tiles = [tile("Temperature", "—" if temp is None else temp_text(temp), temp, now, note),
              tile("Load now", None if d.get("usage") is None else f"{d['usage']:.0f} %", d.get("usage")),
              tile("Speed now", None if d.get("perf") is None else f"{d['perf']:.0f} %", note="of base clock")]
     if now:
-        f.append(finding(now, f"CPU temperature is {temp:.0f} °C {'under load' if busy else 'at light load'}.",
-                         f"Below {warn} °C under load" if busy else f"{warn} °C or less at light load",
+        text = (f"CPU temperature is {temp:.0f} °C under load." if busy else
+                f"CPU temperature is {temp:.0f} °C at light load." if low is None else
+                f"CPU temperature stayed at {low:.0f} °C or higher for {WATCH} seconds at light load.")
+        f.append(finding(now, text, f"Below {warn} °C under load" if busy else f"{warn} °C or less at light load",
                          "Clean the vents and fan, use a hard flat surface or cooling pad, and consider new thermal paste."))
     hottest = max((t for t in (temp, test and test.get("max_temp")) if t is not None), default=None)
     if lim["by_design"] and hottest is not None and hottest >= limit - 7:
@@ -810,14 +816,21 @@ def check():
     def processor():
         nonlocal sensor
         info = cpu_info()
-        temp, sensor = SENSOR.read()
         pc = PerfCounter()
-        usage = psutil.cpu_percent(0.5)
+        temp, sensor = SENSOR.read()
+        temps, loads = [temp], []
+        # the reading jumps with every brief spike and fades slowly, so watch it for a while; without a sensor don't make anyone wait
+        for _ in range(WATCH if temp is not None else 0):
+            loads.append(psutil.cpu_percent(1))
+            temps.append(SENSOR.read()[0])
+        usage = sum(loads) / len(loads) if loads else psutil.cpu_percent(0.5)
         perf = pc.read()
         pc.close()
+        temps = [t for t in temps if t is not None]
         whea = cached("whea", 300, lambda: events("Microsoft-Windows-WHEA-Logger"))
         return [judge_cpu({"name": info["name"], "cores": psutil.cpu_count(False), "threads": psutil.cpu_count(), "usage": usage, "perf": perf,
-                           "temp": temp, "limits": SENSOR.limits(), "whea_errors": sum(1 for e in whea or [] if e["level"] in (1, 2)),
+                           "temp": temps[-1] if temps else None, "temp_low": min(temps) if len(temps) > 1 else None,
+                           "limits": SENSOR.limits(), "whea_errors": sum(1 for e in whea or [] if e["level"] in (1, 2)),
                            "whea_warnings": sum(1 for e in whea or [] if e["level"] == 3), "test": Test.results.get("cpu")})]
 
     def storage():

@@ -191,7 +191,7 @@ document.body.addEventListener('click',async e=>{
 });
 $('#recheck').onclick=check;
 $('#t-stop').onclick=async()=>{stopGpuLoad();try{await api('/api/health/stop',{})}catch(e){}};
-$('#overall').innerHTML=`${icon_('pulse')}<div><b>Checking this PC…</b><span class="sub">This takes a few seconds.</span></div>`;
+$('#overall').innerHTML=`${icon_('pulse')}<div><b>Checking this PC…</b><span class="sub">This takes up to 20 seconds.</span></div>`;
 setInterval(pollTest,2000);
 boot();check();pollTest();
 </script>

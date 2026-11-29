@@ -156,5 +156,21 @@ assert got["disk-error"]["status"] == "unknown" and "odd hardware" in got["disk-
 h.SENSOR.read = boom
 got = {c["id"] for c in h.check()["cards"]}
 assert {"cpu-error", "disk-error", "gpua"} <= got
+
+# at light load a spike is ignored: only a temperature that stayed high counts, while under load the current reading does
+spiky = dict(cpu, temp=84, temp_low=66, limits=h.cpu_limits("AMD Ryzen 7 4800H", AMD))
+calm = h.judge_cpu(spiky)
+assert calm["status"] == "good" and calm["tiles"][0]["level"] is None and "lowest 66" in calm["tiles"][0]["note"]
+assert h.judge_cpu(dict(spiky, temp_low=78))["status"] == "warn"
+assert h.judge_cpu(dict(spiky, temp=96, usage=95))["status"] == "warn"
+
+# the check watches the sensor for WATCH seconds and hands over the latest and the lowest reading
+readings = iter([83.0, 64.0] + [84.0] * h.WATCH)
+h.SENSOR.read = lambda: (next(readings), "ok")
+real_percent, h.psutil.cpu_percent = h.psutil.cpu_percent, lambda *a: 5.0
+tile = next(c for c in h.check()["cards"] if c["id"] == "cpu")["tiles"][0]
+h.psutil.cpu_percent = real_percent
+assert (tile["value"], tile["level"], tile["note"]) == ("84 °C", None, f"lowest 64 °C in {h.WATCH} s"), tile
+assert len(list(readings)) == 1                              # one reading up front plus one per second
 h.read_disks, h.SENSOR.read, h.events, h.nvidia, h.battery_report, h.read_adapters = saved
 print("health self-check passed")
