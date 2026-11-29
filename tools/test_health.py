@@ -173,4 +173,16 @@ h.psutil.cpu_percent = real_percent
 assert (tile["value"], tile["level"], tile["note"]) == ("84 °C", None, f"lowest 64 °C in {h.WATCH} s"), tile
 assert len(list(readings)) == 1                              # one reading up front plus one per second
 h.read_disks, h.SENSOR.read, h.events, h.nvidia, h.battery_report, h.read_adapters = saved
+
+# each card says what it checked and where the limits are, matching the verdicts for that particular part
+rows = lambda c: {r[0]: r[1:] for r in c["criteria"]}
+assert rows(h.judge_disk(dict(disk, smart=None, nvme=nv)))["Temperature"] == ["70 °C or more", "80 °C or more"]
+sata = rows(h.judge_disk(dict(disk, smart={5: (100, 100, 0), 194: (30, 50, 30)})))
+assert sata["Temperature"][0] == "55 °C or more" and "Reallocated sectors" in sata and "Pending or uncorrectable sectors" not in sata
+assert "Temperature" not in rows(h.judge_disk(dict(disk, smart=None, predict_fail=None)))
+laptop = rows(h.judge_cpu(dict(cpu, temp=50, limits=h.cpu_limits("AMD Ryzen 7 4800H", AMD))))
+assert laptop["Temperature while busy (40 % load or more)"] == ["95 °C or more", "102 °C or more"]
+assert laptop[f"Temperature at light load (stays that high for {h.WATCH} s)"] == ["Above 75 °C", "95 °C or more"]
+assert rows(h.judge_gpu(gpu))["Temperature"] == ["83 °C or more", "90 °C or more"]
+assert all(c["criteria"] for c in (h.judge_battery({"full": 1, "design": 2}), h.judge_gone({"count": 1, "last": ""})))
 print("health self-check passed")

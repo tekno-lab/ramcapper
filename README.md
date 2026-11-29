@@ -44,6 +44,7 @@
 - **Graphics** – temperature, throttling and driver resets. **Battery** – capacity left compared with new, charge cycles.
 - **Optional 5 / 10 minute load tests** – processor (every core, each result checked) and graphics (heavy WebGL load, wrong-pixel check). Plugged in only, with a Stop button and automatic stop when too hot. The browser decides which graphics card runs the test; RamCapper measures which one it was.
 - **CPU temperature (Intel and AMD Ryzen)** – needs the free, signed [PawnIO](https://pawnio.eu) driver. Nothing is installed unless you press the button, which runs `winget install --id namazso.PawnIO`; reading it needs administrator rights. Without it the processor is judged on speed, test errors and Windows' hardware error log.
+- **Shows its criteria** – the page lists what is and isn't tested, and every card has **What is checked** with its exact Warning and Problem limits. RAM is not tested and drives get no surface scan (it reads the health data the drive reports).
 - **Limits per processor model** – warnings and the test's automatic stop follow the chip's own maximum (read from Intel chips; by model series for AMD), so a processor built to run at 95 °C is not reported as faulty for doing so. At light load the check watches the temperature for 10 seconds and warns only if it stayed high, not for a brief spike. Tested on a Ryzen 7 4800H laptop; the Intel reading has not been tried on real hardware yet.
 
 ### Storage *(opt-in)*

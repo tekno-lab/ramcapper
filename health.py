@@ -42,7 +42,9 @@ def tile(label, value, pct=None, level=None, note=""):
     return {"label": label, "value": value, "pct": None if pct is None else max(0, min(100, pct)), "level": level, "note": note}
 
 
-def card(cid, kind, title, metrics, findings, ok_text, measured=True, unknown_text="Can't measure this on this PC.", sub="", tiles=()):
+def card(cid, kind, title, metrics, findings, ok_text, measured=True, unknown_text="Can't measure this on this PC.", sub="", tiles=(),
+         criteria=()):
+    """criteria rows are (what is checked, when it is a Warning, when it is a Problem), for this particular part."""
     levels = [f["level"] for f in findings if f["level"] in (WARN, BAD)]
     if levels:
         status = max(levels, key=RANK.get)
@@ -54,7 +56,8 @@ def card(cid, kind, title, metrics, findings, ok_text, measured=True, unknown_te
     tiles = [t for t in tiles if t["value"] not in (None, "")]
     shown = {t["label"] for t in tiles}
     return {"id": cid, "kind": kind, "title": title, "sub": sub, "status": status, "summary": summary, "tiles": tiles,
-            "metrics": [[k, v] for k, v in metrics if v not in (None, "") and k not in shown], "findings": findings}
+            "metrics": [[k, v] for k, v in metrics if v not in (None, "") and k not in shown], "findings": findings,
+            "criteria": [list(r) for r in criteria]}
 
 
 def over(value, warn, bad):
@@ -115,8 +118,23 @@ def judge_disk(d):
                          "Back up, check the cable or connection, and watch whether the number grows."))
     measured = bool(nv or smart or d.get("predict_fail") is not None)
     sub = " · ".join(x for x in (d.get("bus"), f"{d['size'] / 1e9:.0f} GB" if d.get("size") else "") if x)
+    # only what this drive actually reports is listed as checked
+    crit = [("Drive predicts its own failure", "–", "Yes")] if d.get("predict_fail") is not None else []
+    if nv or smart:
+        crit.append(("Temperature", f"{warm} °C or more", f"{hot} °C or more"))
+    if nv:
+        crit += [("Rated life used", "80 % or more", "100 % or more"), ("Spare blocks", "–", f"Below {nv['spare_threshold']} %"),
+                 ("Critical warning from the drive", "–", "Any"), ("Unrecoverable data errors", "1 or more", "–")]
+    elif smart:
+        if 5 in smart:
+            crit.append(("Reallocated sectors", "1 or more", "–"))
+        if 197 in smart or 198 in smart:
+            crit.append(("Pending or uncorrectable sectors", "–", "1 or more"))
+    if d.get("volumes"):
+        crit.append(("Free space on each volume", "Under 10 %", "–"))
+    crit.append(("Windows read/write errors, 30 days", "1 or more", "–"))
     return card(f"disk{d['number']}", "disk", d["name"], metrics, f, "No problems found.", measured,
-                "This drive does not report health information.", sub, tiles)
+                "This drive does not report health information.", sub, tiles, crit)
 
 
 def cpu_limits(name="", vendor="", tjmax=None):
@@ -166,8 +184,15 @@ def judge_cpu(d):
     limit, warn, bad = lim["limit"], lim["warn"], lim["bad"]
     metrics = [("Maximum for this processor", None if temp is None else f"{limit} °C")]
     busy = (d.get("usage") or 0) >= 40
+    light = (limit - 15, limit) if lim["by_design"] else (max(70, limit - 30), limit - 10)
+    crit = [("Temperature while busy (40 % load or more)", f"{warn} °C or more", f"{bad} °C or more"),
+            (f"Temperature at light load (stays that high for {WATCH} s)", f"Above {light[0]} °C", f"{light[1]} °C or more"),
+            ("Load test: wrong calculation results", "–", "Any"),
+            ("Load test: hottest temperature", f"{warn} °C or more", f"{bad} °C or more (test stops at {lim['stop']} °C)"),
+            ("Load test: average speed, % of base clock", "Under 90 %", f"Under 70 % while {warn - 5} °C or hotter"),
+            ("Windows hardware error log, 30 days", "Corrected errors", "Uncorrected errors")]
     if not busy:                                                # nearly idle: it should be well below its limit
-        warn, bad = (limit - 15, limit) if lim["by_design"] else (max(70, limit - 30), limit - 10)
+        warn, bad = light
     low = d.get("temp_low")                                     # lowest reading while watched: at light load a brief spike isn't a fault
     judged = temp if busy or low is None else low
     now = None if judged is None else BAD if judged >= bad else WARN if (judged >= warn if busy else judged > warn) else None
@@ -207,10 +232,11 @@ def judge_cpu(d):
     measured = temp is not None or bool(test and test.get("seconds", 0) >= 60)
     ok = "Healthy under load." if test else "Temperature is normal. Run a load test for a full check."
     return card("cpu", "cpu", d.get("name") or "Processor", metrics, f, ok, measured, "Run the 5 minute test to check the CPU.",
-                f"{d.get('cores')} cores · {d.get('threads')} threads", tiles)
+                f"{d.get('cores')} cores · {d.get('threads')} threads", tiles, crit)
 
 
 THERMAL_FLAGS = 0x8 | 0x20 | 0x40       # nvidia-smi: hardware slowdown, software thermal slowdown, hardware thermal slowdown
+GPU_WARN, GPU_BAD, GPU_STOP = 83, 90, 92      # °C
 
 
 def judge_gpu(d):
@@ -220,13 +246,18 @@ def judge_gpu(d):
         temp = nv.get("temp")
     metrics = []
     clock = nv.get("clock") if nv.get("clock") and nv.get("clock_max") else None
-    tiles = [tile("Temperature", "—" if temp is None else temp_text(temp), temp, over(temp, 83, 90), "not reported" if temp is None else ""),
+    tiles = [tile("Temperature", "—" if temp is None else temp_text(temp), temp, over(temp, GPU_WARN, GPU_BAD), "not reported" if temp is None else ""),
              tile("Power", f"{nv['power']:.0f} W" if nv.get("power") is not None else None),
              tile("Clock", f"{clock:.0f} MHz" if clock else None, clock / nv["clock_max"] * 100 if clock else None,
                   note=f"of {nv['clock_max']:.0f}" if clock else "")]
-    lvl = over(temp, 83, 90)
+    crit = [("Temperature", f"{GPU_WARN} °C or more", f"{GPU_BAD} °C or more")] if temp is not None else []
+    if nv:
+        crit.append(("Slowing itself down for heat or power", "Yes", "–"))
+    crit += [("Display driver resets, 30 days", "–", "1 or more"), ("Load test: wrong images or crash", "–", "Any"),
+             ("Load test: hottest temperature", f"{GPU_WARN} °C or more", f"{GPU_BAD} °C or more (test stops at {GPU_STOP} °C)")]
+    lvl = over(temp, GPU_WARN, GPU_BAD)
     if lvl:
-        f.append(finding(lvl, f"GPU temperature is {temp:.0f} °C.", "Below 83 °C", "Clean the vents and fan and improve airflow."))
+        f.append(finding(lvl, f"GPU temperature is {temp:.0f} °C.", f"Below {GPU_WARN} °C", "Clean the vents and fan and improve airflow."))
     if nv.get("flags", 0) & THERMAL_FLAGS:
         f.append(finding(WARN, "The graphics card is slowing itself down because of heat or power.", "No thermal slowdown", "Improve cooling."))
     if d.get("driver_resets"):
@@ -243,15 +274,16 @@ def judge_gpu(d):
         if test.get("errors") or test.get("lost"):
             f.append(finding(BAD, "The graphics card produced wrong images or crashed during the test.", "No errors",
                              "Update or reinstall the driver, remove any overclock; if it repeats the card is faulty."))
-        lvl = over(test.get("max_temp"), 83, 90)
+        lvl = over(test.get("max_temp"), GPU_WARN, GPU_BAD)
         if lvl or test.get("reason") == "temperature":
-            f.append(finding(lvl or BAD, f"The graphics card reached {test.get('max_temp', 0):.0f} °C in the load test.", "Below 83 °C", "Clean the cooling system."))
+            f.append(finding(lvl or BAD, f"The graphics card reached {test.get('max_temp', 0):.0f} °C in the load test.", f"Below {GPU_WARN} °C",
+                             "Clean the cooling system."))
         if test.get("throttled"):
             f.append(finding(WARN, "The graphics card slowed itself down during the test.", "No thermal slowdown", "Improve cooling."))
     measured = temp is not None or bool(test and test.get("seconds", 0) >= 60)
     return card(f"gpu{d['luid']}", "gpu", d["name"], metrics, f, "No problems found.", measured,
                 "This graphics card does not report its temperature. A load test can still check it for errors.",
-                f"{d['vram'] / GB:.1f} GB video memory" if d.get("vram") else "Graphics card", tiles)
+                f"{d['vram'] / GB:.1f} GB video memory" if d.get("vram") else "Graphics card", tiles, crit)
 
 
 def judge_battery(d):
@@ -266,14 +298,16 @@ def judge_battery(d):
         f.append(finding(BAD if health < 50 else WARN, f"The battery holds {health:.0f} % of what it did when new.", "80 % or more",
                          "Plan to replace the battery." if health >= 50 else "Replace the battery."))
     return card("battery", "battery", "Battery", metrics, f, "Battery capacity is good.", health is not None, "Windows did not report the battery capacity.",
-                {True: "Plugged in", False: "On battery"}.get(d.get("plugged"), ""), tiles)
+                {True: "Plugged in", False: "On battery"}.get(d.get("plugged"), ""), tiles,
+                [("Capacity left compared with new", "Under 80 %", "Under 50 %")])
 
 
 def judge_gone(d):
     f = [finding(WARN, f"{d['count']} drive errors were logged for a drive that is not connected now (last on {d['last']}).", "0",
                  "If that was an external drive or USB stick, back it up and check its cable before using it again.")]
     return card("disk-gone", "log", "A drive no longer connected", [], f, "", sub="From the Windows event log",
-                tiles=[tile("Errors (30 days)", d["count"], level=WARN), tile("Last error", d["last"])])
+                tiles=[tile("Errors (30 days)", d["count"], level=WARN), tile("Last error", d["last"])],
+                criteria=[("Errors logged for a drive not connected now, 30 days", "1 or more", "–")])
 
 
 def decode_tctl(raw, name=""):
@@ -750,7 +784,7 @@ class Test:
                     busy = busiest([load])
                     sample = {"t": now - s["started"], "temp": temp, "temps": temps, "load": load,
                               "card": read_adapters().get(busy, {}).get("name")}
-                    limit = 92
+                    limit = GPU_STOP
                 s["samples"].append(sample)
                 bat = psutil.sensors_battery()
                 if temp is not None and temp >= limit:

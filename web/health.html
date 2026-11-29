@@ -42,6 +42,15 @@
 .hc details{font-size:13px}
 .hc summary{cursor:pointer;color:var(--muted);font-size:12.5px;user-select:none}
 .hc details .kv{margin-top:8px}
+.howto{margin-top:16px;font-size:13px}
+.howto summary{cursor:pointer;font-weight:650;user-select:none}
+.howto p{margin:12px 0 0}
+.crit{margin-top:8px;font-size:12.5px}
+.crit th,.crit td{padding:6px 8px;vertical-align:top;white-space:normal}
+.crit th:first-child,.crit td:first-child{padding-left:0}
+.howto .crit td:first-child{font-weight:600;white-space:nowrap}
+.hc .crit td:nth-child(2){white-space:nowrap}
+.crit tbody tr:hover td{background:none}
 .hc>footer{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:12px 18px;border-top:1px solid var(--line2)}
 .testpanel{margin-top:16px}
 #glc{width:100%;max-width:220px;aspect-ratio:1;border-radius:10px;margin-top:10px;display:block}
@@ -60,6 +69,21 @@
     <div class="bar"><i id="t-bar" style="width:0;background:var(--accent)"></i></div>
     <canvas id="glc" class="hide" width="1024" height="1024" aria-label="Graphics load test pattern"></canvas>
   </div>
+  <details class="card howto" id="howto">
+    <summary>What this page tests, and how it decides</summary>
+    <table class="crit">
+      <thead><tr><th>Part</th><th>What is checked</th><th>Not checked</th></tr></thead>
+      <tbody>
+        <tr><td>Drives</td><td>The health data each drive reports about itself (SMART or NVMe log, the same source CrystalDiskInfo reads): bad sectors or data errors, wear, temperature. Also free space and Windows’ drive error log.</td><td>No surface scan: sectors are not read one by one. Drives connected by USB show no SMART counters.</td></tr>
+        <tr><td>Processor</td><td>Temperature (needs the sensor driver and administrator rights), speed against base clock, Windows’ hardware error log. Load test: every core busy and each result checked.</td><td>A passed test does not prove an overclock is stable.</td></tr>
+        <tr><td>Graphics</td><td>Temperature if the card reports it, heat slowdown (NVIDIA), driver resets. Load test: wrong images or crashes.</td><td>Video memory is not tested on its own.</td></tr>
+        <tr><td>Battery</td><td>Capacity left compared with new.</td><td>Charger and charging circuit.</td></tr>
+        <tr><td>Memory (RAM)</td><td>Nothing.</td><td>Use Windows Memory Diagnostic: press Start, type its name and run it. It restarts the PC.</td></tr>
+        <tr><td>Other parts</td><td>Nothing.</td><td>Power supply, fans, motherboard, ports.</td></tr>
+      </tbody>
+    </table>
+    <p class="sub"><b>Good</b>: nothing crossed a limit (not a promise the part has no fault). <b>Warning</b>: look into it soon. <b>Problem</b>: act now, and back up first if it is a drive. <b>Can’t measure</b>: this PC does not report it. Open <b>What is checked</b> on any card for its exact limits.</p>
+  </details>
   <div id="cards"></div>
 </main>
 
@@ -97,6 +121,7 @@ function cardHtml(c){
       ${c.findings.map(findingHtml).join('')}
       ${c.kind==='cpu'&&SENSOR[H.sensor]?`<div class="find h-unknown">${SENSOR[H.sensor]}</div>`:''}
       ${c.metrics.length?`<details><summary>More details</summary><div class="kv">${c.metrics.map(([k,v])=>`<span>${esc(k)}</span><span>${esc(v)}</span>`).join('')}</div></details>`:''}
+      ${c.criteria.length?`<details><summary>What is checked</summary><table class="crit"><thead><tr><th>Check</th><th>Warning</th><th>Problem</th></tr></thead><tbody>${c.criteria.map(r=>`<tr>${r.map(x=>`<td>${esc(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></details>`:''}
     </div>
     ${test?`<footer><span class="sub grow">Load test: plug in and stay on this page</span>${btn(5)}${btn(10)}</footer>`:''}
   </article>`;
