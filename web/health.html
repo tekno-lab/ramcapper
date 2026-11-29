@@ -69,7 +69,7 @@ let H=null,running=false,gpu=null;
 const SENSOR={
   missing:`CPU temperature needs the free, signed <b>PawnIO</b> sensor driver. The button opens Windows' package installer (winget) in its own window; remove it any time from Apps &amp; features. <div style="margin-top:8px"><button class="btn sm primary" data-driver>Install sensor driver</button></div>`,
   admin:`The sensor driver is installed. Reading the temperature needs administrator rights. <div style="margin-top:8px"><button class="btn sm primary" data-elevate>Restart as administrator</button></div>`,
-  unsupported:'CPU temperature reading is only supported on AMD Ryzen processors for now.',
+  unsupported:'CPU temperature can’t be read on this processor. It works on Intel and AMD Ryzen processors.',
   error:'The sensor driver is installed but did not answer, so there is no CPU temperature.'};
 const ICON={
   cpu:'<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9.5 9.5h5v5h-5zM9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/>',

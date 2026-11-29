@@ -89,6 +89,8 @@ def judge_disk(d):
     elif smart:
         if 194 in smart or 190 in smart:
             temp = smart.get(194, smart.get(190))[2] & 0xFF
+            if not 0 < temp < 120:                      # some vendors store something else here
+                temp = None
         metrics += [("Reallocated sectors", raw(5)), ("Pending sectors", raw(197)), ("Uncorrectable sectors", raw(198)), ("Power-on hours", raw(9))]
         tiles.append(tile("Bad sectors", sum(raw(i) or 0 for i in (5, 197, 198)),
                           level=BAD if raw(197) or raw(198) else WARN if raw(5) else None))
@@ -97,10 +99,11 @@ def judge_disk(d):
                              "Back up now and replace the drive."))
         if raw(5):
             f.append(finding(WARN, f"{raw(5)} bad sectors have been replaced by spares.", "0", "Back up regularly; replace the drive if the number grows."))
-    lvl = over(temp, 55, 65)
+    warm, hot = (70, 80) if nv else (55, 65)            # NVMe SSDs are rated to run far warmer than hard disks
+    lvl = over(temp, warm, hot)
     tiles.insert(0, tile("Temperature", temp_text(temp), temp, lvl))
     if lvl:
-        f.append(finding(lvl, f"Drive temperature is {temp} °C.", "Below 55 °C", "Improve airflow; avoid blocking the vents."))
+        f.append(finding(lvl, f"Drive temperature is {temp} °C.", f"Below {warm} °C", "Improve airflow; avoid blocking the vents."))
     for v in d.get("volumes", []):
         free = v["free"] / v["total"] * 100 if v["total"] else 100
         tiles.append(tile(f"Free on {v['letter']}", f"{v['free'] / GB:.0f} GB", 100 - free, WARN if free < 10 else None, f"{free:.0f} % free"))
@@ -115,20 +118,66 @@ def judge_disk(d):
                 "This drive does not report health information.", sub, tiles)
 
 
+def cpu_limits(name="", vendor="", tjmax=None):
+    """Temperature limits for one processor model, in °C: the chip's own maximum and the warn / bad / test-stop points.
+    "by_design" chips are built to sit at their maximum under full load, so only going past it is a fault.
+    shortcut: AMD maximums are per series (the chip can't be asked), add the model here when a series has an exception."""
+    by_design = False
+    if vendor == "GenuineIntel":
+        limit = tjmax or 100                                    # read from the chip when the sensor driver is available
+        by_design = bool(re.search(r"i[79]-1[234]\d{3}K", name))
+    else:
+        limit = 95
+        m = re.search(r"Ryzen (?:\d )?(?:PRO )?(?:\d )?(\d{4})([A-Z0-9]*)", name)
+        if "Threadripper" in name:
+            limit = 68 if re.search(r"Threadripper (PRO )?[12]9", name) else 95
+        elif "Ryzen AI" in name or re.search(r"Ryzen \d (PRO )?2\d\d\b", name):
+            limit = 100
+        elif m:
+            model, suffix = int(m.group(1)), m.group(2)
+            series, tens = model // 1000, model // 10 % 10
+            if suffix.startswith(("H", "U")):                   # laptop chips
+                if series in (3, 4):
+                    limit = 105
+                elif series == 5:
+                    limit = 95 if model % 100 == 25 else 105
+                elif series >= 7:
+                    limit = 95 if series == 7 and tens in (2, 3) else 100
+            elif series == 5:
+                limit = 95 if suffix.startswith("G") or (model, suffix) == (5600, "X") else 90
+            elif series in (7, 9):
+                limit, by_design = 89 if series == 7 and "X3D" in suffix else 95, True
+            elif (model, suffix) == (2700, "X"):
+                limit = 85
+    if by_design:
+        warn, bad, stop = limit + 2, limit + 4, limit + 4
+    else:
+        warn = max(limit - 10, min(85, limit - 5))
+        bad = max(limit - 3, min(90, limit))
+        stop = bad + 1
+    return {"limit": limit, "warn": warn, "bad": bad, "stop": stop, "by_design": by_design}
+
+
 def judge_cpu(d):
     f = []
     temp, test = d.get("temp"), d.get("test")
-    metrics = []
-    tiles = [tile("Temperature", "—" if temp is None else temp_text(temp), temp, over(temp, 85, 95), "not available" if temp is None else ""),
+    lim = d.get("limits") or cpu_limits()
+    limit, warn, bad = lim["limit"], lim["warn"], lim["bad"]
+    metrics = [("Maximum for this processor", None if temp is None else f"{limit} °C")]
+    busy = (d.get("usage") or 0) >= 40
+    if not busy:                                                # nearly idle: it should be well below its limit
+        warn, bad = (limit - 15, limit) if lim["by_design"] else (max(70, limit - 30), limit - 10)
+    now = None if temp is None else BAD if temp >= bad else WARN if (temp >= warn if busy else temp > warn) else None
+    tiles = [tile("Temperature", "—" if temp is None else temp_text(temp), temp, now, "not available" if temp is None else ""),
              tile("Load now", None if d.get("usage") is None else f"{d['usage']:.0f} %", d.get("usage")),
              tile("Speed now", None if d.get("perf") is None else f"{d['perf']:.0f} %", note="of base clock")]
-    if temp is not None:
-        busy = (d.get("usage") or 0) >= 40
-        lvl = over(temp, 85, 95) if busy else (BAD if temp >= 95 else WARN if temp > 65 else None)
-        if lvl:
-            f.append(finding(lvl, f"CPU temperature is {temp:.0f} °C {'under load' if busy else 'at light load'}.",
-                             "Below 85 °C under load" if busy else "65 °C or less at light load",
-                             "Clean the vents and fan, use a hard flat surface or cooling pad, and consider new thermal paste."))
+    if now:
+        f.append(finding(now, f"CPU temperature is {temp:.0f} °C {'under load' if busy else 'at light load'}.",
+                         f"Below {warn} °C under load" if busy else f"{warn} °C or less at light load",
+                         "Clean the vents and fan, use a hard flat surface or cooling pad, and consider new thermal paste."))
+    hottest = max((t for t in (temp, test and test.get("max_temp")) if t is not None), default=None)
+    if lim["by_design"] and hottest is not None and hottest >= limit - 7:
+        f.append(finding("info", f"This processor is built to run up to {limit} °C under full load, so high readings are normal for it."))
     if d.get("whea_errors") or d.get("whea_warnings"):
         n = (d.get("whea_errors") or 0) + (d.get("whea_warnings") or 0)
         f.append(finding(BAD if d.get("whea_errors") else WARN, f"Windows recorded {n} hardware error(s) in the last 30 days.", "0",
@@ -140,13 +189,14 @@ def judge_cpu(d):
         if test.get("errors"):
             f.append(finding(BAD, f"The CPU produced {test['errors']} wrong calculation result(s).", "0",
                              "Remove any overclock or undervolt and update the BIOS; if it repeats the CPU or memory is faulty."))
-        perf = test.get("avg_perf")
+        perf, peak = test.get("avg_perf"), test.get("max_temp")
         if perf is not None and perf < 90:
-            f.append(finding(BAD if perf < 70 else WARN, f"Under full load the CPU slowed to {perf:.0f} % of its base speed.", "100 % or more",
+            hot = peak is not None and peak >= lim["warn"] - 5      # slow while cool (or unmeasured) points to power settings, not a fault
+            f.append(finding(BAD if perf < 70 and hot else WARN, f"Under full load the CPU slowed to {perf:.0f} % of its base speed.", "100 % or more",
                              "Plug in the charger, pick a high-performance power mode and improve cooling; this is usually heat or power limits."))
-        lvl = over(test.get("max_temp"), 85, 95)
+        lvl = over(peak, lim["warn"], lim["bad"])
         if lvl or test.get("reason") == "temperature":
-            f.append(finding(lvl or BAD, f"The CPU reached {test.get('max_temp', 0):.0f} °C in the load test.", "Below 85 °C",
+            f.append(finding(lvl or BAD, f"The CPU reached {peak or 0:.0f} °C in the load test.", f"Below {lim['warn']} °C",
                              "Clean the cooling system and replace the thermal paste."))
     measured = temp is not None or bool(test and test.get("seconds", 0) >= 60)
     ok = "Healthy under load." if test else "Temperature is normal. Run a load test for a full check."
@@ -229,6 +279,30 @@ def decode_tctl(raw, name=""):
         if any(m in name for m in models):               # these report an inflated "control" temperature
             t -= offset
     return t
+
+
+def decode_intel(target, package, core=0):
+    """Intel MSRs 0x1A2, 0x1B1, 0x19C -> (temperature or None, the chip's maximum). Readings are degrees below that maximum."""
+    tjmax = target >> 16 & 0xFF
+    if not 60 <= tjmax <= 125:
+        tjmax = 100
+    if package:                                          # all zero means the register isn't there (old chips, virtual machines)
+        return tjmax - (package >> 16 & 0x7F), tjmax
+    if core & 0x80000000:                                # one core's reading, flagged valid
+        return tjmax - (core >> 16 & 0x7F), tjmax
+    return None, tjmax
+
+
+def decode_nvme(b):
+    """NVMe health log page -> dict, or None when the bytes aren't a believable log (some RAID drivers answer with filler)."""
+    if len(b) < 192:
+        return None
+    n = lambda a: int.from_bytes(b[a:a + 16], "little")
+    temp = int.from_bytes(b[1:3], "little") - 273
+    if not -20 <= temp <= 120 or b[3] > 100 or b[4] > 100:
+        return None
+    return {"critical": b[0], "temp": temp, "spare": b[3], "spare_threshold": b[4], "used": b[5], "hours": n(128), "unsafe": n(144),
+            "media_errors": n(160)}
 
 
 def parse_smart(table):
@@ -324,40 +398,48 @@ def read_disks():
         if ext and len(ext) >= 12:
             volumes.setdefault(struct.unpack_from("<I", ext, 8)[0], []).append({"letter": letter, "free": u.free, "total": u.total})
     disks = []
-    buses = {3: "ATA", 7: "USB", 8: "RAID", 10: "SAS", 11: "SATA", 12: "SD card", 17: "NVMe"}
     for n in range(32):
         h = _open(r"\\.\PhysicalDrive%d" % n)
         if not h:
             continue
+        d = {"number": n, "name": f"Disk {n}", "bus": "", "size": 0, "volumes": volumes.get(n, []), "smart": None, "nvme": None,
+             "predict_fail": None, "temp": None}
         try:
-            desc = _ioctl(h, 0x002D1400, struct.pack("<III", 0, 0, 0), 1024)      # device descriptor
-            name, bus = f"Disk {n}", ""
-            if desc and len(desc) > 32:
-                def text(off):
-                    o = struct.unpack_from("<I", desc, off)[0]
-                    return desc[o:desc.find(b"\0", o)].decode("ascii", "replace").strip() if 0 < o < len(desc) else ""
-                name = " ".join(x for x in (text(12), text(16)) if x) or name
-                bus = buses.get(struct.unpack_from("<I", desc, 28)[0], "")
-            geo = _ioctl(h, 0x000700A0, None, 256)                                # drive geometry (size at offset 24)
-            d = {"number": n, "name": name, "bus": bus, "size": struct.unpack_from("<q", geo, 24)[0] if geo and len(geo) >= 32 else 0,
-                 "volumes": volumes.get(n, []), "smart": None, "nvme": None, "predict_fail": None, "temp": None}
-            if bus == "NVMe":
-                q = struct.pack("<II", 50, 0) + struct.pack("<IIIIII", 3, 2, 2, 0, 40, 512) + bytes(16) + bytes(512)   # NVMe log page 2 (health)
-                r = _ioctl(h, 0x002D1400, q, len(q))
-                if r and len(r) >= 48 + 192:
-                    b = r[48:]
-                    i = lambda a: int.from_bytes(b[a:a + 16], "little")
-                    d["nvme"] = {"critical": b[0], "temp": int.from_bytes(b[1:3], "little") - 273, "spare": b[3], "spare_threshold": b[4],
-                                 "used": b[5], "hours": i(128), "unsafe": i(144), "media_errors": i(160)}
-            pf = _ioctl(h, 0x002D1100, None, 516)                                 # failure prediction (+ SMART table on SATA)
-            if pf and len(pf) >= 4:
-                d["predict_fail"] = bool(struct.unpack_from("<I", pf)[0])
-                if bus in ("SATA", "ATA"):
-                    d["smart"] = parse_smart(pf[4:]) or None
-            disks.append(d)
+            _read_disk(h, d)
+        except Exception:       # an odd device keeps its card with whatever was read, instead of hiding every drive
+            pass
         finally:
             _k32.CloseHandle(h)
+        if d["bus"] in ("USB", "SD card") and not d["size"] and not d["volumes"]:
+            continue            # an empty card reader slot
+        disks.append(d)
     return disks
+
+
+def _read_disk(h, d):
+    buses = {3: "ATA", 7: "USB", 8: "RAID", 10: "SAS", 11: "SATA", 12: "SD card", 17: "NVMe"}
+    desc = _ioctl(h, 0x002D1400, struct.pack("<III", 0, 0, 0), 1024)      # device descriptor
+    if desc and len(desc) > 32:
+        def text(off):
+            o = struct.unpack_from("<I", desc, off)[0]
+            return desc[o:desc.find(b"\0", o)].decode("ascii", "replace").strip() if 0 < o < len(desc) else ""
+        d["name"] = " ".join(x for x in (text(12), text(16)) if x) or d["name"]
+        d["bus"] = buses.get(struct.unpack_from("<I", desc, 28)[0], "")
+    geo = _ioctl(h, 0x000700A0, None, 256)                                # drive geometry (size at offset 24)
+    if geo and len(geo) >= 32:
+        d["size"] = struct.unpack_from("<q", geo, 24)[0]
+    if d["bus"] in ("NVMe", "RAID", ""):          # Intel RST / VMD laptops present their NVMe SSD as RAID
+        q = struct.pack("<II", 50, 0) + struct.pack("<IIIIII", 3, 2, 2, 0, 40, 512) + bytes(16) + bytes(512)   # NVMe log page 2 (health)
+        r = _ioctl(h, 0x002D1400, q, len(q))
+        if r:
+            d["nvme"] = decode_nvme(r[48:])
+    pf = _ioctl(h, 0x002D1100, None, 516)                                 # failure prediction (+ SMART table on SATA)
+    if pf and len(pf) >= 4:
+        d["predict_fail"] = bool(struct.unpack_from("<I", pf)[0])
+        if d["bus"] in ("SATA", "ATA", "RAID", "") and not d["nvme"]:
+            smart = parse_smart(pf[4:])
+            if d["bus"] in ("SATA", "ATA") or any(i in smart for i in (5, 9, 194)):     # behind other drivers: only a believable table
+                d["smart"] = smart or None
 
 
 def disk_events(numbers, letters):
@@ -474,23 +556,32 @@ def cpu_info():
     return {"name": name, "family": int(m.group(1)) if m else 0, "vendor": vendor}
 
 
-# ---------------------------------------------------------------- CPU temperature (PawnIO driver, AMD Zen)
+# ---------------------------------------------------------------- CPU temperature (PawnIO driver, AMD Zen and Intel)
 class CpuSensor:
-    """Reads the AMD Zen temperature register through the signed PawnIO driver and its signed AMDFamily17 module.
-    shortcut: AMD family 17h-1Ah only; add IntelMSR.bin (MSR 0x19C / 0x1A2) when an Intel machine is available to test."""
+    """Reads the processor's temperature register through the signed PawnIO driver and its signed modules. Read functions only."""
+    MODULES = {"amd": "AMDFamily17.bin", "intel": "IntelMSR.bin"}
     handle = None
     mutex = None
     lib = None
+    tjmax = None          # the maximum an Intel chip reports for itself
     lock = threading.Lock()
 
     def library(self):
         return os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "PawnIO", "PawnIOLib.dll")
 
-    def supported(self):
+    def kind(self):
         i = cpu_info()
-        return i["vendor"] == "AuthenticAMD" and 0x17 <= i["family"] <= 0x1A
+        if i["vendor"] == "AuthenticAMD" and 0x17 <= i["family"] <= 0x1A:
+            return "amd"
+        return "intel" if i["vendor"] == "GenuineIntel" and i["family"] >= 6 else None
 
-    def _open(self):
+    def limits(self):
+        i = cpu_info()
+        return cpu_limits(i["name"], i["vendor"], self.tjmax)
+
+    def _open(self, kind):
+        with open(os.path.join(RES, "assets", "pawnio", self.MODULES[kind]), "rb") as fh:
+            blob = fh.read()
         lib = ctypes.WinDLL(self.library())
         pu64 = ctypes.POINTER(ctypes.c_ulonglong)
         for fn, args in (("pawnio_open", [ctypes.POINTER(wintypes.HANDLE)]), ("pawnio_load", [wintypes.HANDLE, ctypes.c_char_p, ctypes.c_size_t]),
@@ -502,37 +593,43 @@ class CpuSensor:
         hr = lib.pawnio_open(ctypes.byref(h))
         if hr < 0:
             raise (PermissionError if hr & 0xFFFF == 5 else OSError)(f"open failed 0x{hr & 0xFFFFFFFF:08X}")
-        with open(os.path.join(RES, "assets", "pawnio", "AMDFamily17.bin"), "rb") as fh:
-            blob = fh.read()
         hr = lib.pawnio_load(h, blob, len(blob))
         if hr < 0:
             lib.pawnio_close(h)
             raise OSError(f"module load failed 0x{hr & 0xFFFFFFFF:08X}")
         self.lib, self.handle = lib, h
-        self.mutex = _k32.CreateMutexW(None, False, r"Global\Access_PCI")
+        if kind == "amd":
+            self.mutex = _k32.CreateMutexW(None, False, r"Global\Access_PCI")      # shared with other monitoring tools
+
+    def _call(self, function, value):
+        """One module read: the value, or None when the module refuses or the register doesn't exist."""
+        inp, out, n = (ctypes.c_ulonglong * 1)(value), (ctypes.c_ulonglong * 1)(), ctypes.c_size_t()
+        return out[0] if self.lib.pawnio_execute(self.handle, function, inp, 1, out, 1, ctypes.byref(n)) >= 0 else None
 
     def read(self):
         """(temperature or None, status): ok | unsupported | missing | admin | error."""
-        if not self.supported():
+        kind = self.kind()
+        if not kind:
             return None, "unsupported"
         if not os.path.exists(self.library()):
             return None, "missing"
         with self.lock:
             try:
                 if self.handle is None:
-                    self._open()
-                inp, out, n = (ctypes.c_ulonglong * 1)(0x00059800), (ctypes.c_ulonglong * 1)(), ctypes.c_size_t()
-                if self.mutex and _k32.WaitForSingleObject(self.mutex, 200) not in (0, 0x80):
-                    return None, "error"
-                try:
-                    hr = self.lib.pawnio_execute(self.handle, b"ioctl_read_smn", inp, 1, out, 1, ctypes.byref(n))
-                finally:
-                    if self.mutex:
-                        _k32.ReleaseMutex(self.mutex)
-                if hr < 0:
-                    return None, "error"
-                t = decode_tctl(out[0], cpu_info()["name"])
-                return (t, "ok") if -20 < t < 130 else (None, "error")
+                    self._open(kind)
+                if kind == "intel":
+                    target, package, core = (self._call(b"ioctl_read_msr", r) or 0 for r in (0x1A2, 0x1B1, 0x19C))
+                    t, self.tjmax = decode_intel(target, package, core)
+                else:
+                    if self.mutex and _k32.WaitForSingleObject(self.mutex, 200) not in (0, 0x80):
+                        return None, "error"
+                    try:
+                        raw = self._call(b"ioctl_read_smn", 0x00059800)
+                    finally:
+                        if self.mutex:
+                            _k32.ReleaseMutex(self.mutex)
+                    t = None if raw is None else decode_tctl(raw, cpu_info()["name"])
+                return (t, "ok") if t is not None and -20 < t < 130 else (None, "error")
             except PermissionError:
                 return None, "admin"
             except (OSError, AttributeError):
@@ -636,7 +733,7 @@ class Test:
                 if s["kind"] == "cpu":
                     temp = SENSOR.read()[0]
                     sample = {"t": now - s["started"], "temp": temp, "perf": perf.read(), "usage": psutil.cpu_percent(None)}
-                    limit = 97
+                    limit = SENSOR.limits()["stop"]
                 else:
                     temps = {l: a.get("temp") for l, a in read_adapters().items()}
                     nv = nvidia()
@@ -701,36 +798,54 @@ class Test:
 
 # ---------------------------------------------------------------- the check
 def check():
-    cards = []
-    # processor readings come first: the checks below are work of their own and would heat it up before it is measured
-    info = cpu_info()
-    temp, sensor = SENSOR.read()
-    pc = PerfCounter()
-    usage = psutil.cpu_percent(0.5)
-    perf = pc.read()
-    pc.close()
-    disks = read_disks()
-    letters = {v["letter"]: d["number"] for d in disks for v in d["volumes"]}
-    per, gone = cached("diskev", 300, lambda: disk_events({d["number"] for d in disks}, letters))
-    for d in disks:
-        d["events"] = per.get(d["number"], 0)
-        cards.append(judge_disk(d))
-    if gone:
-        cards.append(judge_gone(gone))
-    whea = cached("whea", 300, lambda: events("Microsoft-Windows-WHEA-Logger"))
-    cards.append(judge_cpu({"name": info["name"], "cores": psutil.cpu_count(False), "threads": psutil.cpu_count(), "usage": usage, "perf": perf, "temp": temp,
-                            "whea_errors": sum(1 for e in whea or [] if e["level"] in (1, 2)), "whea_warnings": sum(1 for e in whea or [] if e["level"] == 3),
-                            "test": Test.results.get("cpu")}))
-    resets = cached("tdr", 300, lambda: events("Display", (4101,)))
-    nv = nvidia()
-    for luid, a in read_adapters().items():
-        if "basic render" in a["name"].lower():
-            continue
-        cards.append(judge_gpu({"luid": luid, "name": a["name"], "vram": a.get("vram"), "temp": a.get("temp"), "nv": nv.get(a["name"]),
-                                "driver_resets": len(resets or []), "test": Test.results.get("gpu" + luid)}))
-    bat = psutil.sensors_battery()
-    if bat is not None:
+    cards, sensor = [], ""
+
+    def section(kind, title, build):
+        try:
+            cards.extend(build())
+        except Exception as e:      # an unusual PC must not lose the whole page to one reading
+            cards.append(card(f"{kind}-error", kind, title, [("Reason", f"{type(e).__name__}: {e}")], [], "", False,
+                              "This check failed on this PC."))
+
+    def processor():
+        nonlocal sensor
+        info = cpu_info()
+        temp, sensor = SENSOR.read()
+        pc = PerfCounter()
+        usage = psutil.cpu_percent(0.5)
+        perf = pc.read()
+        pc.close()
+        whea = cached("whea", 300, lambda: events("Microsoft-Windows-WHEA-Logger"))
+        return [judge_cpu({"name": info["name"], "cores": psutil.cpu_count(False), "threads": psutil.cpu_count(), "usage": usage, "perf": perf,
+                           "temp": temp, "limits": SENSOR.limits(), "whea_errors": sum(1 for e in whea or [] if e["level"] in (1, 2)),
+                           "whea_warnings": sum(1 for e in whea or [] if e["level"] == 3), "test": Test.results.get("cpu")})]
+
+    def storage():
+        disks = read_disks()
+        letters = {v["letter"]: d["number"] for d in disks for v in d["volumes"]}
+        per, gone = cached("diskev", 300, lambda: disk_events({d["number"] for d in disks}, letters))
+        for d in disks:
+            section("disk", d["name"], lambda d=d: [judge_disk(dict(d, events=per.get(d["number"], 0)))])
+        return [judge_gone(gone)] if gone else []
+
+    def graphics():
+        resets = cached("tdr", 300, lambda: events("Display", (4101,)))
+        nv = nvidia()
+        return [judge_gpu({"luid": luid, "name": a["name"], "vram": a.get("vram"), "temp": a.get("temp"), "nv": nv.get(a["name"]),
+                           "driver_resets": len(resets or []), "test": Test.results.get("gpu" + luid)})
+                for luid, a in read_adapters().items() if "basic render" not in a["name"].lower()]
+
+    def power():
+        bat = psutil.sensors_battery()
+        if bat is None:
+            return []
         rep = cached("battery", 600, battery_report)
-        cards.append(judge_battery({"percent": bat.percent, "plugged": bat.power_plugged, **rep}))
+        return [judge_battery({"percent": bat.percent, "plugged": bat.power_plugged, **rep})]
+
+    # the processor comes first: the other checks are work of their own and would heat it up before it is measured
+    section("cpu", "Processor", processor)
+    section("disk", "Drives", storage)
+    section("gpu", "Graphics", graphics)
+    section("battery", "Battery", power)
     overall = max((c["status"] for c in cards), key=RANK.get, default=UNKNOWN)
     return {"checked": time.time(), "overall": overall, "cards": cards, "sensor": sensor}

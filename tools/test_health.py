@@ -33,13 +33,16 @@ assert h.judge_disk(full)["status"] == "warn"
 cpu = {"name": "c", "cores": 8, "threads": 16, "usage": 5, "perf": 110, "temp": None}
 assert h.judge_cpu(cpu)["status"] == "unknown"
 assert h.judge_cpu(dict(cpu, temp=50))["status"] == "good"
-assert h.judge_cpu(dict(cpu, temp=70))["status"] == "warn"
-assert h.judge_cpu(dict(cpu, temp=70, usage=90))["status"] == "good"
+assert h.judge_cpu(dict(cpu, temp=76))["status"] == "warn"
+assert h.judge_cpu(dict(cpu, temp=70))["status"] == "good"
+assert h.judge_cpu(dict(cpu, temp=76, usage=90))["status"] == "good"
 assert h.judge_cpu(dict(cpu, temp=96, usage=90))["status"] == "bad"
 run = {"seconds": 300, "reason": "finished", "errors": 0, "avg_perf": 110, "min_perf": 100, "max_temp": None}
 assert h.judge_cpu(dict(cpu, test=run))["status"] == "good"
 assert h.judge_cpu(dict(cpu, test=dict(run, avg_perf=80)))["status"] == "warn"
-assert h.judge_cpu(dict(cpu, test=dict(run, avg_perf=60)))["status"] == "bad"
+assert h.judge_cpu(dict(cpu, test=dict(run, avg_perf=60, max_temp=60)))["status"] == "warn"     # slow but cool: power settings
+assert h.judge_cpu(dict(cpu, test=dict(run, avg_perf=60)))["status"] == "warn"                  # heat unknown: can't call it a fault
+assert h.judge_cpu(dict(cpu, test=dict(run, avg_perf=60, max_temp=84)))["status"] == "bad"
 assert h.judge_cpu(dict(cpu, test=dict(run, errors=1)))["status"] == "bad"
 assert h.judge_cpu(dict(cpu, test=dict(run, seconds=20)))["status"] == "unknown"
 assert h.judge_cpu(dict(cpu, whea_warnings=2))["status"] == "warn"
@@ -81,4 +84,77 @@ path = os.path.join(tempfile.gettempdir(), "rc-test-battery.xml")
 open(path, "w", encoding="utf-8").write(report)
 assert h.parse_battery_report(path) == {"design": 45000, "full": 36040, "cycles": 411}
 os.remove(path)
+
+# limits per processor model: (name, vendor, chip-reported maximum) -> (limit, built to run at it)
+AMD, INTEL = "AuthenticAMD", "GenuineIntel"
+for name, vendor, tjmax, limit, by_design in (
+        ("AMD Ryzen 7 4800H with Radeon Graphics", AMD, None, 105, False),
+        ("AMD Ryzen 5 PRO 5650U with Radeon Graphics", AMD, None, 105, False),
+        ("AMD Ryzen 5 5625U with Radeon Graphics", AMD, None, 95, False),
+        ("AMD Ryzen 5 2500U with Radeon Vega Mobile Gfx", AMD, None, 95, False),
+        ("AMD Ryzen 7 6800H with Radeon Graphics", AMD, None, 95, False),
+        ("AMD Ryzen 7 7735HS with Radeon Graphics", AMD, None, 95, False),
+        ("AMD Ryzen 7 7840HS w/ Radeon 780M Graphics", AMD, None, 100, False),
+        ("AMD Ryzen 9 9955HX3D 16-Core Processor", AMD, None, 100, False),
+        ("AMD Ryzen AI 9 HX 370 w/ Radeon 890M", AMD, None, 100, False),
+        ("AMD Ryzen 7 250 w/ Radeon 780M Graphics", AMD, None, 100, False),
+        ("AMD Ryzen 7 2700X Eight-Core Processor", AMD, None, 85, False),
+        ("AMD Ryzen 5 3600 6-Core Processor", AMD, None, 95, False),
+        ("AMD Ryzen 7 5800X 8-Core Processor", AMD, None, 90, False),
+        ("AMD Ryzen 5 5600X 6-Core Processor", AMD, None, 95, False),
+        ("AMD Ryzen 7 5700G with Radeon Graphics", AMD, None, 95, False),
+        ("AMD Ryzen 7 7800X3D 8-Core Processor", AMD, None, 89, True),
+        ("AMD Ryzen 9 7950X 16-Core Processor", AMD, None, 95, True),
+        ("AMD Ryzen 7 8700G w/ Radeon 780M Graphics", AMD, None, 95, False),
+        ("AMD Ryzen 7 9800X3D 8-Core Processor", AMD, None, 95, True),
+        ("AMD Ryzen Threadripper 2990WX 32-Core Processor", AMD, None, 68, False),
+        ("AMD Ryzen Threadripper 3970X 32-Core Processor", AMD, None, 95, False),
+        ("12th Gen Intel(R) Core(TM) i7-12700H", INTEL, None, 100, False),
+        ("Intel(R) Core(TM) i9-14900K", INTEL, 100, 100, True),
+        ("Intel(R) Atom(TM) CPU", INTEL, 90, 90, False),
+        ("Something unknown", "", None, 95, False)):
+    got = h.cpu_limits(name, vendor, tjmax)
+    assert (got["limit"], got["by_design"]) == (limit, by_design), (name, got)
+    assert got["warn"] < got["bad"] <= got["stop"], (name, got)
+
+load = lambda name, t, vendor=AMD: h.judge_cpu(dict(cpu, temp=t, usage=95, limits=h.cpu_limits(name, vendor)))["status"]
+assert [load("AMD Ryzen 7 4800H", t) for t in (92, 96, 103)] == ["good", "warn", "bad"]
+assert [load("AMD Ryzen 9 7950X 16-Core Processor", t) for t in (95.4, 97, 99)] == ["good", "warn", "bad"]
+assert load("AMD Ryzen 7 5800X 8-Core Processor", 84) == "good"
+assert h.judge_cpu(dict(cpu, temp=84, usage=5, limits=h.cpu_limits("AMD Ryzen 7 4800H", AMD)))["status"] == "warn"
+hot = h.judge_cpu(dict(cpu, temp=95, usage=95, limits=h.cpu_limits("AMD Ryzen 9 7950X", AMD)))
+assert hot["findings"][0]["level"] == "info" and hot["tiles"][0]["level"] is None
+
+# Intel registers: maximum in 0x1A2 bits 23:16, readings are degrees below it
+assert h.decode_intel(100 << 16, 30 << 16) == (70, 100)
+assert h.decode_intel(105 << 16, 0, 0x80000000 | (25 << 16)) == (80, 105)
+assert h.decode_intel(0, 0, 25 << 16) == (None, 100)         # not flagged valid
+assert h.decode_intel(0, 0, 0) == (None, 100)
+
+page = bytearray(512)
+assert h.decode_nvme(bytes(page)) is None                    # all zeros is not a drive
+page[1:3] = (313).to_bytes(2, "little")
+page[3], page[4], page[5] = 100, 10, 3
+assert h.decode_nvme(bytes(page))["temp"] == 40 and h.decode_nvme(bytes(page))["used"] == 3
+assert h.decode_nvme(b"\xff" * 512) is None and h.decode_nvme(b"") is None
+assert h.judge_disk(dict(disk, smart=None, nvme=dict(nv, temp=65)))["status"] == "good"
+assert h.judge_disk(dict(disk, smart=None, nvme=dict(nv, temp=72)))["status"] == "warn"
+assert h.judge_disk(dict(disk, smart={194: (1, 1, 200)}))["tiles"][0]["label"] != "Temperature"
+
+# a reading that blows up on an unfamiliar PC costs its own card only
+def boom(*a):
+    raise RuntimeError("odd hardware")
+
+
+saved = h.read_disks, h.SENSOR.read, h.events, h.nvidia, h.battery_report, h.read_adapters
+h._cache.clear()
+h.read_disks, h.events, h.nvidia, h.battery_report = boom, lambda *a, **k: [], lambda: {}, lambda: {}
+h.SENSOR.read = lambda: (None, "unsupported")
+h.read_adapters = lambda: {"a": {"name": "g", "vram": 0, "temp": 40}}
+got = {c["id"]: c for c in h.check()["cards"]}
+assert got["disk-error"]["status"] == "unknown" and "odd hardware" in got["disk-error"]["metrics"][0][1] and "cpu" in got and "gpua" in got
+h.SENSOR.read = boom
+got = {c["id"] for c in h.check()["cards"]}
+assert {"cpu-error", "disk-error", "gpua"} <= got
+h.read_disks, h.SENSOR.read, h.events, h.nvidia, h.battery_report, h.read_adapters = saved
 print("health self-check passed")
