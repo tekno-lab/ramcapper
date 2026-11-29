@@ -36,7 +36,12 @@ def finding(level, text, expected="", action=""):
     return {"level": level, "text": text, "expected": expected, "action": action}
 
 
-def card(cid, kind, title, metrics, findings, ok_text, measured=True, unknown_text="Can't measure this on this PC."):
+def tile(label, value, pct=None, level=None, note=""):
+    """A headline reading on a card; pct (0-100) draws a meter, level colours it."""
+    return {"label": label, "value": value, "pct": None if pct is None else max(0, min(100, pct)), "level": level, "note": note}
+
+
+def card(cid, kind, title, metrics, findings, ok_text, measured=True, unknown_text="Can't measure this on this PC.", sub="", tiles=()):
     levels = [f["level"] for f in findings if f["level"] in (WARN, BAD)]
     if levels:
         status = max(levels, key=RANK.get)
@@ -45,8 +50,10 @@ def card(cid, kind, title, metrics, findings, ok_text, measured=True, unknown_te
         status, summary = GOOD, ok_text
     else:
         status, summary = UNKNOWN, unknown_text
-    return {"id": cid, "kind": kind, "title": title, "status": status, "summary": summary,
-            "metrics": [[k, v] for k, v in metrics if v not in (None, "")], "findings": findings}
+    tiles = [t for t in tiles if t["value"] not in (None, "")]
+    shown = {t["label"] for t in tiles}
+    return {"id": cid, "kind": kind, "title": title, "sub": sub, "status": status, "summary": summary, "tiles": tiles,
+            "metrics": [[k, v] for k, v in metrics if v not in (None, "") and k not in shown], "findings": findings}
 
 
 def over(value, warn, bad):
@@ -63,12 +70,13 @@ def judge_disk(d):
     raw = lambda i: smart[i][2] & 0xFFFFFFFF if i in smart else None
     if d.get("predict_fail"):
         f.append(finding(BAD, "The drive's own self-check predicts it is going to fail.", "No failure predicted", "Back up your files now and replace the drive."))
-    metrics = [("Type", d.get("bus")), ("Size", f"{d['size'] / 1e9:.0f} GB" if d.get("size") else None)]
+    metrics, tiles = [], []
     temp = d.get("temp")
     if nv:
         temp = nv["temp"]
-        metrics += [("Life used", f"{nv['used']} %"), ("Spare blocks", f"{nv['spare']} %"), ("Media errors", nv["media_errors"]),
-                    ("Power-on hours", nv["hours"]), ("Unsafe shutdowns", nv["unsafe"])]
+        tiles.append(tile("Life used", f"{nv['used']} %", nv["used"], over(nv["used"], 80, 100)))
+        metrics += [("Spare blocks", f"{nv['spare']} %"), ("Media errors", nv["media_errors"]), ("Power-on hours", nv["hours"]),
+                    ("Unsafe shutdowns", nv["unsafe"])]
         if nv["critical"]:
             f.append(finding(BAD, f"The SSD raised a critical warning (code {nv['critical']}).", "No warnings", "Back up now and replace the drive."))
         if nv["spare"] < nv["spare_threshold"]:
@@ -82,39 +90,44 @@ def judge_disk(d):
         if 194 in smart or 190 in smart:
             temp = smart.get(194, smart.get(190))[2] & 0xFF
         metrics += [("Reallocated sectors", raw(5)), ("Pending sectors", raw(197)), ("Uncorrectable sectors", raw(198)), ("Power-on hours", raw(9))]
+        tiles.append(tile("Bad sectors", sum(raw(i) or 0 for i in (5, 197, 198)),
+                          level=BAD if raw(197) or raw(198) else WARN if raw(5) else None))
         if raw(197) or raw(198):
             f.append(finding(BAD, f"The drive has unreadable sectors (pending {raw(197) or 0}, uncorrectable {raw(198) or 0}).", "0",
                              "Back up now and replace the drive."))
         if raw(5):
             f.append(finding(WARN, f"{raw(5)} bad sectors have been replaced by spares.", "0", "Back up regularly; replace the drive if the number grows."))
-    metrics.insert(2, ("Temperature", temp_text(temp)))
     lvl = over(temp, 55, 65)
+    tiles.insert(0, tile("Temperature", temp_text(temp), temp, lvl))
     if lvl:
         f.append(finding(lvl, f"Drive temperature is {temp} °C.", "Below 55 °C", "Improve airflow; avoid blocking the vents."))
     for v in d.get("volumes", []):
         free = v["free"] / v["total"] * 100 if v["total"] else 100
-        metrics.append((f"Free on {v['letter']}", f"{v['free'] / GB:.0f} GB ({free:.0f} %)"))
+        tiles.append(tile(f"Free on {v['letter']}", f"{v['free'] / GB:.0f} GB", 100 - free, WARN if free < 10 else None, f"{free:.0f} % free"))
         if free < 10:
             f.append(finding(WARN, f"Drive {v['letter']} has only {free:.0f} % free space.", "At least 10 % free", "Delete or move files (see the Storage page)."))
     if d.get("events"):
         f.append(finding(WARN, f"Windows logged {d['events']} read/write errors on this drive in the last 30 days.", "0",
                          "Back up, check the cable or connection, and watch whether the number grows."))
     measured = bool(nv or smart or d.get("predict_fail") is not None)
+    sub = " · ".join(x for x in (d.get("bus"), f"{d['size'] / 1e9:.0f} GB" if d.get("size") else "") if x)
     return card(f"disk{d['number']}", "disk", d["name"], metrics, f, "No problems found.", measured,
-                "This drive does not report health information.")
+                "This drive does not report health information.", sub, tiles)
 
 
 def judge_cpu(d):
     f = []
     temp, test = d.get("temp"), d.get("test")
-    metrics = [("Cores / threads", f"{d.get('cores')} / {d.get('threads')}"), ("Load now", None if d.get("usage") is None else f"{d['usage']:.0f} %"),
-               ("Speed now", None if d.get("perf") is None else f"{d['perf']:.0f} % of base"), ("Temperature", temp_text(temp))]
+    metrics = []
+    tiles = [tile("Temperature", "—" if temp is None else temp_text(temp), temp, over(temp, 85, 95), "not available" if temp is None else ""),
+             tile("Load now", None if d.get("usage") is None else f"{d['usage']:.0f} %", d.get("usage")),
+             tile("Speed now", None if d.get("perf") is None else f"{d['perf']:.0f} %", note="of base clock")]
     if temp is not None:
         busy = (d.get("usage") or 0) >= 40
         lvl = over(temp, 85, 95) if busy else (BAD if temp >= 95 else WARN if temp > 65 else None)
         if lvl:
-            f.append(finding(lvl, f"CPU temperature is {temp:.0f} °C {'under load' if busy else 'while nearly idle'}.",
-                             "Below 85 °C under load" if busy else "65 °C or less when idle",
+            f.append(finding(lvl, f"CPU temperature is {temp:.0f} °C {'under load' if busy else 'at light load'}.",
+                             "Below 85 °C under load" if busy else "65 °C or less at light load",
                              "Clean the vents and fan, use a hard flat surface or cooling pad, and consider new thermal paste."))
     if d.get("whea_errors") or d.get("whea_warnings"):
         n = (d.get("whea_errors") or 0) + (d.get("whea_warnings") or 0)
@@ -137,7 +150,8 @@ def judge_cpu(d):
                              "Clean the cooling system and replace the thermal paste."))
     measured = temp is not None or bool(test and test.get("seconds", 0) >= 60)
     ok = "Healthy under load." if test else "Temperature is normal. Run a load test for a full check."
-    return card("cpu", "cpu", d.get("name") or "Processor", metrics, f, ok, measured, "Run the 5 minute test to check the CPU.")
+    return card("cpu", "cpu", d.get("name") or "Processor", metrics, f, ok, measured, "Run the 5 minute test to check the CPU.",
+                f"{d.get('cores')} cores · {d.get('threads')} threads", tiles)
 
 
 THERMAL_FLAGS = 0x8 | 0x20 | 0x40       # nvidia-smi: hardware slowdown, software thermal slowdown, hardware thermal slowdown
@@ -148,9 +162,12 @@ def judge_gpu(d):
     temp, test, nv = d.get("temp"), d.get("test"), d.get("nv") or {}
     if temp is None:
         temp = nv.get("temp")
-    metrics = [("Temperature", temp_text(temp)), ("Power", f"{nv['power']:.0f} W" if nv.get("power") is not None else None),
-               ("Clock", f"{nv['clock']:.0f} / {nv['clock_max']:.0f} MHz" if nv.get("clock") and nv.get("clock_max") else None),
-               ("Video memory", f"{d['vram'] / GB:.1f} GB" if d.get("vram") else None)]
+    metrics = []
+    clock = nv.get("clock") if nv.get("clock") and nv.get("clock_max") else None
+    tiles = [tile("Temperature", "—" if temp is None else temp_text(temp), temp, over(temp, 83, 90), "not reported" if temp is None else ""),
+             tile("Power", f"{nv['power']:.0f} W" if nv.get("power") is not None else None),
+             tile("Clock", f"{clock:.0f} MHz" if clock else None, clock / nv["clock_max"] * 100 if clock else None,
+                  note=f"of {nv['clock_max']:.0f}" if clock else "")]
     lvl = over(temp, 83, 90)
     if lvl:
         f.append(finding(lvl, f"GPU temperature is {temp:.0f} °C.", "Below 83 °C", "Clean the vents and fan and improve airflow."))
@@ -177,37 +194,30 @@ def judge_gpu(d):
             f.append(finding(WARN, "The graphics card slowed itself down during the test.", "No thermal slowdown", "Improve cooling."))
     measured = temp is not None or bool(test and test.get("seconds", 0) >= 60)
     return card(f"gpu{d['luid']}", "gpu", d["name"], metrics, f, "No problems found.", measured,
-                "This graphics card does not report its temperature. A load test can still check it for errors.")
+                "This graphics card does not report its temperature. A load test can still check it for errors.",
+                f"{d['vram'] / GB:.1f} GB video memory" if d.get("vram") else "Graphics card", tiles)
 
 
 def judge_battery(d):
     f = []
     health = d["full"] / d["design"] * 100 if d.get("full") and d.get("design") else None
-    metrics = [("Capacity left", None if health is None else f"{min(health, 100):.0f} % of new"),
-               ("Full charge", f"{d['full'] / 1000:.1f} Wh" if d.get("full") else None), ("When new", f"{d['design'] / 1000:.1f} Wh" if d.get("design") else None),
-               ("Charge cycles", d.get("cycles")), ("Charge now", None if d.get("percent") is None else f"{d['percent']:.0f} %"),
-               ("Charger", None if d.get("plugged") is None else ("plugged in" if d["plugged"] else "on battery"))]
+    metrics = [("Full charge", f"{d['full'] / 1000:.1f} Wh" if d.get("full") else None), ("When new", f"{d['design'] / 1000:.1f} Wh" if d.get("design") else None)]
+    tiles = [tile("Capacity left", None if health is None else f"{min(health, 100):.0f} %", health,
+                  BAD if health is not None and health < 50 else WARN if health is not None and health < 80 else None, "of new"),
+             tile("Charge now", None if d.get("percent") is None else f"{d['percent']:.0f} %", d.get("percent")),
+             tile("Charge cycles", d.get("cycles"))]
     if health is not None and health < 80:
         f.append(finding(BAD if health < 50 else WARN, f"The battery holds {health:.0f} % of what it did when new.", "80 % or more",
                          "Plan to replace the battery." if health >= 50 else "Replace the battery."))
-    return card("battery", "battery", "Battery", metrics, f, "Battery capacity is good.", health is not None, "Windows did not report the battery capacity.")
-
-
-def judge_power(d):
-    n = d.get("shutdowns")
-    f = []
-    if n:
-        f.append(finding(BAD if n >= 3 else WARN, f"{n} unexpected shutdown(s) in the last 30 days.", "0",
-                         "If you did not hold the power button, check the charger or power supply, the cables, and overheating."))
-    f.append(finding("info", "Software cannot test a charger or power supply directly; this card only shows signs of power trouble."))
-    return card("power", "power", "Power supply", [("Unexpected shutdowns (30 days)", n)], f, "No unexpected shutdowns.", n is not None,
-                "Windows' event log could not be read.")
+    return card("battery", "battery", "Battery", metrics, f, "Battery capacity is good.", health is not None, "Windows did not report the battery capacity.",
+                {True: "Plugged in", False: "On battery"}.get(d.get("plugged"), ""), tiles)
 
 
 def judge_gone(d):
     f = [finding(WARN, f"{d['count']} drive errors were logged for a drive that is not connected now (last on {d['last']}).", "0",
                  "If that was an external drive or USB stick, back it up and check its cable before using it again.")]
-    return card("disk-gone", "disk", "A drive no longer connected", [("Errors (30 days)", d["count"])], f, "")
+    return card("disk-gone", "log", "A drive no longer connected", [], f, "", sub="From the Windows event log",
+                tiles=[tile("Errors (30 days)", d["count"], level=WARN), tile("Last error", d["last"])])
 
 
 def decode_tctl(raw, name=""):
@@ -692,6 +702,13 @@ class Test:
 # ---------------------------------------------------------------- the check
 def check():
     cards = []
+    # processor readings come first: the checks below are work of their own and would heat it up before it is measured
+    info = cpu_info()
+    temp, sensor = SENSOR.read()
+    pc = PerfCounter()
+    usage = psutil.cpu_percent(0.5)
+    perf = pc.read()
+    pc.close()
     disks = read_disks()
     letters = {v["letter"]: d["number"] for d in disks for v in d["volumes"]}
     per, gone = cached("diskev", 300, lambda: disk_events({d["number"] for d in disks}, letters))
@@ -700,12 +717,6 @@ def check():
         cards.append(judge_disk(d))
     if gone:
         cards.append(judge_gone(gone))
-    info = cpu_info()
-    temp, sensor = SENSOR.read()
-    pc = PerfCounter()
-    usage = psutil.cpu_percent(0.5)
-    perf = pc.read()
-    pc.close()
     whea = cached("whea", 300, lambda: events("Microsoft-Windows-WHEA-Logger"))
     cards.append(judge_cpu({"name": info["name"], "cores": psutil.cpu_count(False), "threads": psutil.cpu_count(), "usage": usage, "perf": perf, "temp": temp,
                             "whea_errors": sum(1 for e in whea or [] if e["level"] in (1, 2)), "whea_warnings": sum(1 for e in whea or [] if e["level"] == 3),
@@ -721,7 +732,5 @@ def check():
     if bat is not None:
         rep = cached("battery", 600, battery_report)
         cards.append(judge_battery({"percent": bat.percent, "plugged": bat.power_plugged, **rep}))
-    off = cached("power", 300, lambda: events("Microsoft-Windows-Kernel-Power", (41,)))
-    cards.append(judge_power({"shutdowns": None if off is None else len(off)}))
     overall = max((c["status"] for c in cards), key=RANK.get, default=UNKNOWN)
     return {"checked": time.time(), "overall": overall, "cards": cards, "sensor": sensor}

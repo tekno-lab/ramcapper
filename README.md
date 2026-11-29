@@ -39,9 +39,9 @@
 - **Install monitor (like IObit's)** – watches Windows' list of installed programs and the installers while they run, and logs every **install, update and removal** with time, version and publisher. Each install gets a **footprint**: the folders, auto-start entries, services, scheduled tasks, Start menu shortcuts and registry keys it added. After an uninstall RamCapper reports **leftovers** that are still on the PC. Browse all installed programs (sortable, hideable columns), open their folders or start their own uninstaller. Everything is read-only – nothing is deleted.
 
 ### Health
-- **One verdict per part** – each disk, the processor, each graphics card, the battery and the power supply show **Good / Warning / Problem / Can't measure**, with what was measured, what it should be and what to do.
+- **One verdict per part** – each disk, the processor, each graphics card and the battery show **Good / Warning / Problem / Can't measure**, grouped by hardware with Windows event log notes at the bottom, with what was measured, what it should be and what to do.
 - **Disks** – NVMe health log and SATA SMART table (wear, bad sectors, temperature, power-on hours), free space and Windows' drive error log. No administrator rights needed.
-- **Graphics** – temperature, throttling and driver resets. **Battery** – capacity left compared with new, charge cycles. **Power** – unexpected shutdowns (software cannot test a power supply).
+- **Graphics** – temperature, throttling and driver resets. **Battery** – capacity left compared with new, charge cycles.
 - **Optional 5 / 10 minute load tests** – processor (every core, each result checked) and graphics (heavy WebGL load, wrong-pixel check). Plugged in only, with a Stop button and automatic stop when too hot. The browser decides which graphics card runs the test; RamCapper measures which one it was.
 - **CPU temperature (AMD Ryzen)** – needs the free, signed [PawnIO](https://pawnio.eu) driver. Nothing is installed unless you press the button, which runs `winget install --id namazso.PawnIO`; reading it needs administrator rights.
 

@@ -58,7 +58,10 @@ assert h.judge_battery({"full": 45000, "design": 50000})["status"] == "good"
 assert h.judge_battery({"full": 36000, "design": 50000})["status"] == "warn"
 assert h.judge_battery({"full": 20000, "design": 50000})["status"] == "bad"
 assert h.judge_battery({"full": 0, "design": 0})["status"] == "unknown"
-assert [h.judge_power({"shutdowns": n})["status"] for n in (0, 1, 3, None)] == ["good", "warn", "bad", "unknown"]
+shown = h.judge_battery({"full": 36000, "design": 50000, "percent": 100, "plugged": True})
+assert [t["label"] for t in shown["tiles"]] == ["Capacity left", "Charge now"] and shown["tiles"][0]["level"] == "warn"
+assert not {m[0] for m in shown["metrics"]} & {t["label"] for t in shown["tiles"]}
+assert h.judge_gone({"count": 2, "last": "2026-11-09"})["kind"] == "log"
 
 xml = ("<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><EventID>51</EventID><Level>3</Level>"
        "<TimeCreated SystemTime='2026-11-09T20:58:14Z'/></System><EventData><Data>\\Device\\Harddisk2\\DR3</Data></EventData></Event>")

@@ -36,7 +36,7 @@ except Exception:
     except Exception:
         pass
 
-VERSION = "1.12.0"
+VERSION = "1.13.0"
 FROZEN = getattr(sys, "frozen", False)
 HERE = getattr(sys, "_MEIPASS", None) or os.path.dirname(os.path.abspath(__file__))   # bundled resources
 APP_DIR = os.path.dirname(sys.executable) if FROZEN else os.path.dirname(os.path.abspath(__file__))

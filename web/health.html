@@ -7,19 +7,43 @@
 <link rel="icon" type="image/png" href="/logo.png">
 <link rel="stylesheet" href="/app.css">
 <style>
-.hgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(400px,1fr));gap:16px;align-items:start}
-@media(max-width:560px){.hgrid{grid-template-columns:1fr}}
-.hgrid .card+.card{margin-top:0}
 .h-good{--c:var(--ok)}.h-warn{--c:var(--warn)}.h-bad{--c:var(--bad)}.h-unknown{--c:var(--muted)}
-.hcard{border-left:4px solid var(--c)}
-.verdict{display:inline-block;font-size:12px;font-weight:700;padding:2px 11px;border-radius:99px;color:var(--c);border:1px solid var(--c);white-space:nowrap}
-.summary{margin:8px 0 0;font-size:14px}
-.find{margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--panel2);font-size:13px}
-.find b{color:var(--c)}
-.find div{color:var(--muted);margin-top:3px}
-#overall{display:flex;gap:14px;align-items:center;margin-bottom:16px;border-left:6px solid var(--c)}
-#overall b{font-size:18px}
-.testbox{margin-top:14px;padding-top:12px;border-top:1px solid var(--line2)}
+#overall{display:flex;gap:18px;align-items:center;padding:20px 22px;border-radius:18px;border:1px solid color-mix(in srgb,var(--c) 40%,var(--line2));
+  background:linear-gradient(110deg,color-mix(in srgb,var(--c) 16%,var(--panel)),var(--panel) 65%)}
+#overall b{font-size:21px;display:block}
+.hico{width:42px;height:42px;flex:none;border-radius:12px;display:grid;place-items:center;color:var(--c);background:color-mix(in srgb,var(--c) 15%,transparent)}
+.hico svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
+.count{font-size:12px;font-weight:650;padding:4px 12px;border-radius:99px;color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent)}
+.grp{display:flex;align-items:baseline;gap:12px;margin:28px 0 12px;font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.8px;color:var(--muted)}
+.grp:after{content:"";flex:1;height:1px;background:var(--line2);align-self:center}
+.hgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:16px}
+.grp-log .hgrid{grid-template-columns:1fr}
+@media(max-width:560px){.hgrid{grid-template-columns:1fr}}
+.hc{display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line2);border-radius:18px;overflow:hidden}
+.hc>header{display:flex;align-items:center;gap:13px;padding:16px 18px 14px;background:linear-gradient(180deg,color-mix(in srgb,var(--c) 9%,transparent),transparent)}
+.hc h3{margin:0;font-size:15px;font-weight:650;line-height:1.3}
+.verdict{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:700;padding:4px 12px;border-radius:99px;color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent);white-space:nowrap}
+.verdict:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--c)}
+.body{padding:0 18px 16px;display:flex;flex-direction:column;gap:12px;flex:1}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:10px}
+.tile{background:var(--panel2);border-radius:12px;padding:10px 12px;--c:var(--accent)}
+.tile.h-warn{--c:var(--warn)}.tile.h-bad{--c:var(--bad)}
+.tile span,.tile small{display:block;color:var(--muted);font-size:11.5px}
+.tile b{display:block;font-size:20px;font-weight:700;line-height:1.35;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tile.h-warn b,.tile.h-bad b{color:var(--c)}
+.meter{height:5px;border-radius:3px;background:var(--panel3);margin:5px 0 3px;overflow:hidden}
+.meter i{display:block;height:100%;border-radius:3px;background:var(--c)}
+.summary{margin:0;color:var(--muted);font-size:13px}
+.find{padding:11px 13px;border-radius:12px;border-left:3px solid var(--c);background:color-mix(in srgb,var(--c) 8%,var(--panel2));font-size:13px}
+.find strong{display:block;font-weight:600}
+.find dl{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:8px 0 0;font-size:12.5px}
+.find dt{color:var(--muted)}.find dd{margin:0}
+.hc details{font-size:13px}
+.hc summary{cursor:pointer;color:var(--muted);font-size:12.5px;user-select:none}
+.hc details .kv{margin-top:8px}
+.hc>footer{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:12px 18px;border-top:1px solid var(--line2)}
+.testpanel{margin-top:16px}
 #glc{width:100%;max-width:220px;aspect-ratio:1;border-radius:10px;margin-top:10px;display:block}
 </style>
 </head>
@@ -27,16 +51,16 @@
 <script src="/app.js"></script>
 <main class="main">
   <header class="phead">
-    <div class="grow"><h1>Health</h1><p>Disks, processor, graphics, battery and power: what is fine, what is not, what it should be and what to do.</p></div>
+    <div class="grow"><h1>Health</h1><p>Processor, graphics, storage and battery: what is fine, what is not, what it should be and what to do.</p></div>
     <div class="pact"><span class="sub" id="when"></span><button class="btn primary" id="recheck">Re-check</button></div>
   </header>
-  <div class="card h-unknown" id="overall" role="status"><div><b id="o-title">Checking this PC…</b><div class="sub" id="o-sub">This takes a few seconds.</div></div></div>
-  <div class="card hide" id="testpanel">
+  <div class="h-unknown" id="overall" role="status"></div>
+  <div class="card testpanel hide" id="testpanel">
     <div class="row"><div class="grow"><h3 id="t-title">Load test</h3><div class="sub" id="t-status" role="status"></div></div><button class="btn danger" id="t-stop">Stop test</button></div>
     <div class="bar"><i id="t-bar" style="width:0;background:var(--accent)"></i></div>
     <canvas id="glc" class="hide" width="1024" height="1024" aria-label="Graphics load test pattern"></canvas>
   </div>
-  <div class="hgrid" id="cards" style="margin-top:16px"></div>
+  <div id="cards"></div>
 </main>
 
 <script>
@@ -47,31 +71,50 @@ const SENSOR={
   admin:`The sensor driver is installed. Reading the temperature needs administrator rights. <div style="margin-top:8px"><button class="btn sm primary" data-elevate>Restart as administrator</button></div>`,
   unsupported:'CPU temperature reading is only supported on AMD Ryzen processors for now.',
   error:'The sensor driver is installed but did not answer, so there is no CPU temperature.'};
+const ICON={
+  cpu:'<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9.5 9.5h5v5h-5zM9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/>',
+  gpu:'<rect x="2.5" y="7" width="19" height="10" rx="2"/><circle cx="14.5" cy="12" r="2.6"/><path d="M6 10.5h3M6 13.5h2M5 17v2.5"/>',
+  disk:'<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+  battery:'<rect x="3" y="7" width="16" height="10" rx="2"/><path d="M21 10.5v3M7 10v4M10.5 10v4"/>',
+  log:'<path d="M5 6h14M5 12h14M5 18h9"/>',
+  pulse:'<path d="M3 12h4l2-6 4 12 2-6h6"/>'};
+const GROUPS=[['Processor and graphics',['cpu','gpu'],''],['Storage',['disk'],''],['Battery',['battery'],''],['Windows log',['log'],'grp-log']];
+const icon_=k=>`<span class="hico"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg></span>`;
 function findingHtml(f){
-  return `<div class="find h-${f.level==='info'?'unknown':f.level}">${f.level==='info'?'':`<b>${LABEL[f.level]}:</b> `}${esc(f.text)}${f.expected?`<div>Should be: ${esc(f.expected)}</div>`:''}${f.action?`<div>What to do: ${esc(f.action)}</div>`:''}</div>`;
+  const row=(t,v)=>v?`<dt>${t}</dt><dd>${esc(v)}</dd>`:'';
+  return `<div class="find h-${f.level==='info'?'unknown':f.level}"><strong>${esc(f.text)}</strong>${f.expected||f.action?`<dl>${row('Should be',f.expected)}${row('What to do',f.action)}</dl>`:''}</div>`;
+}
+function tileHtml(t){
+  return `<div class="tile ${t.level?'h-'+t.level:''}"><span>${esc(t.label)}</span><b>${esc(t.value)}</b>${t.pct==null?'':`<div class="meter"><i style="width:${t.pct}%"></i></div>`}${t.note?`<small>${esc(t.note)}</small>`:''}</div>`;
 }
 function cardHtml(c){
-  const test=c.kind==='cpu'||c.kind==='gpu';
-  return `<section class="card hcard h-${c.status}"><div class="row"><h3 class="grow">${esc(c.title)}</h3><span class="verdict">${LABEL[c.status]}</span></div>
-    ${c.findings.some(f=>f.text===c.summary)?'':`<p class="summary">${esc(c.summary)}</p>`}
-    ${c.findings.map(findingHtml).join('')}
-    ${c.metrics.length?`<div class="kv">${c.metrics.map(([k,v])=>`<span>${esc(k)}</span><span>${esc(v)}</span>`).join('')}</div>`:''}
-    ${c.kind==='cpu'&&SENSOR[H.sensor]?`<div class="find">${SENSOR[H.sensor]}</div>`:''}
-    ${test?`<div class="testbox row" style="flex-wrap:wrap"><span class="sub grow">Load test (charger plugged in, stay on this page)</span><button class="btn sm" data-test="${c.kind}" data-id="${c.id}" data-min="5" ${running?'disabled':''}>Test 5 min</button><button class="btn sm" data-test="${c.kind}" data-id="${c.id}" data-min="10" ${running?'disabled':''}>Test 10 min</button></div>`:''}
-  </section>`;
+  const test=c.kind==='cpu'||c.kind==='gpu',btn=m=>`<button class="btn sm" data-test="${c.kind}" data-id="${c.id}" data-min="${m}" ${running?'disabled':''}>Test ${m} min</button>`;
+  return `<article class="hc h-${c.status}">
+    <header>${icon_(c.kind)}<div class="grow"><h3>${esc(c.title)}</h3><div class="sub">${esc(c.sub)}</div></div><span class="verdict">${LABEL[c.status]}</span></header>
+    <div class="body">
+      ${c.tiles.length?`<div class="tiles">${c.tiles.map(tileHtml).join('')}</div>`:''}
+      ${c.findings.some(f=>f.text===c.summary)?'':`<p class="summary">${esc(c.summary)}</p>`}
+      ${c.findings.map(findingHtml).join('')}
+      ${c.kind==='cpu'&&SENSOR[H.sensor]?`<div class="find h-unknown">${SENSOR[H.sensor]}</div>`:''}
+      ${c.metrics.length?`<details><summary>More details</summary><div class="kv">${c.metrics.map(([k,v])=>`<span>${esc(k)}</span><span>${esc(v)}</span>`).join('')}</div></details>`:''}
+    </div>
+    ${test?`<footer><span class="sub grow">Load test: plug in and stay on this page</span>${btn(5)}${btn(10)}</footer>`:''}
+  </article>`;
 }
 function render(){
-  const n={bad:0,warn:0,good:0,unknown:0};H.cards.forEach(c=>n[c.status]++);
-  const o=$('#overall');o.className='card h-'+H.overall;
-  $('#o-title').textContent=n.bad?`${n.bad} problem${n.bad>1?'s':''} found`:n.warn?`${n.warn} thing${n.warn>1?'s':''} need${n.warn>1?'':'s'} attention`:'No problems found';
-  $('#o-sub').textContent=[n.good&&n.good+' good',n.warn&&n.warn+' warning',n.bad&&n.bad+' problem',n.unknown&&n.unknown+' not measured'].filter(Boolean).join(' · ');
-  const rank={bad:0,warn:1,unknown:2,good:3};
-  $('#cards').innerHTML=H.cards.slice().sort((a,b)=>rank[a.status]-rank[b.status]).map(cardHtml).join('');
+  const hw=H.cards.filter(c=>c.kind!=='log'),notes=H.cards.length-hw.length,n={bad:0,warn:0,good:0,unknown:0};hw.forEach(c=>n[c.status]++);
+  const state=n.bad?'bad':n.warn?'warn':n.good?'good':'unknown';
+  const title=n.bad?`${n.bad} problem${n.bad>1?'s':''} found`:n.warn?`${n.warn} part${n.warn>1?'s':''} need${n.warn>1?'':'s'} attention`:'Your hardware looks fine';
+  const sub=[n.unknown&&`${n.unknown} not fully checked yet`,notes&&`${notes} note${notes>1?'s':''} from the Windows log at the bottom`].filter(Boolean).join(' · ')||'Nothing else to report';
+  const o=$('#overall');o.className='h-'+state;
+  o.innerHTML=`${icon_('pulse')}<div><b>${title}</b><span class="sub">${sub}</span></div><div class="chips">${['bad','warn','unknown','good'].filter(k=>n[k]).map(k=>`<span class="count h-${k}">${n[k]} ${LABEL[k].toLowerCase()}</span>`).join('')}</div>`;
+  $('#cards').innerHTML=GROUPS.map(([name,kinds,cls])=>{const list=H.cards.filter(c=>kinds.includes(c.kind)).sort((a,b)=>kinds.indexOf(a.kind)-kinds.indexOf(b.kind));
+    return list.length?`<section class="${cls}"><h2 class="grp">${name}</h2><div class="hgrid">${list.map(cardHtml).join('')}</div></section>`:''}).join('');
   $('#when').textContent='Checked '+new Date(H.checked*1000).toLocaleTimeString();
 }
 async function check(){
   $('#recheck').disabled=true;$('#recheck').textContent='Checking…';
-  try{H=await api('/api/health');render()}catch(e){$('#o-title').textContent='The health check failed';$('#o-sub').textContent=e.message}
+  try{H=await api('/api/health');render()}catch(e){$('#overall').innerHTML=`<div><b>The health check failed</b><span class="sub">${esc(e.message)}</span></div>`}
   $('#recheck').disabled=false;$('#recheck').textContent='Re-check';
 }
 
@@ -148,6 +191,7 @@ document.body.addEventListener('click',async e=>{
 });
 $('#recheck').onclick=check;
 $('#t-stop').onclick=async()=>{stopGpuLoad();try{await api('/api/health/stop',{})}catch(e){}};
+$('#overall').innerHTML=`${icon_('pulse')}<div><b>Checking this PC…</b><span class="sub">This takes a few seconds.</span></div>`;
 setInterval(pollTest,2000);
 boot();check();pollTest();
 </script>
