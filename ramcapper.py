@@ -245,6 +245,35 @@ def log_event(kind, app, detail):
             pass
 
 
+# ---------------------------------------------------------------- whole files or nothing
+def write_whole(path, data):
+    """Replace a file all at once: a crash or a full disk leaves the old one as it was."""
+    with open(path + ".tmp", "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(path + ".tmp", path)
+
+
+def copy_whole(src, dst):
+    """Copy a file that only gets its real name once all of it is there."""
+    shutil.copy2(src, dst + ".tmp")
+    os.replace(dst + ".tmp", dst)
+
+
+def backup_whole(db, path):
+    """The same for a copy of an open database."""
+    tmp = path + ".tmp"
+    if os.path.exists(tmp):            # left by an earlier attempt
+        os.remove(tmp)
+    out = sqlite3.connect(tmp)
+    try:
+        db.backup(out)
+    finally:
+        out.close()
+    os.replace(tmp, path)
+
+
 # ---------------------------------------------------------------- config
 MODULES = ("network", "storage", "installs")
 DEFAULT_CFG = {"rules": [], "global": {"enabled": False, "threshold": 90, "cooldown": 60},
@@ -254,7 +283,7 @@ cfg_lock = threading.Lock()
 
 def load_cfg():
     try:
-        with open(CFG_PATH, encoding="utf-8") as f:
+        with open(CFG_PATH, encoding="utf-8-sig") as f:      # -sig: Notepad's byte-order mark is fine
             c = json.load(f)
         c.setdefault("rules", [])
         c.setdefault("global", dict(DEFAULT_CFG["global"]))
@@ -271,8 +300,19 @@ def load_cfg():
         c.setdefault("first_run_done", True)
         c.setdefault("window_maximized", True)           # open the dashboard window maximized (Settings can turn this off)
         return c
+    except FileNotFoundError:
+        pass
     except Exception:
-        return json.loads(json.dumps(DEFAULT_CFG))
+        keep_bad_cfg()                 # the next save replaces it, so keep what was there
+    return json.loads(json.dumps(DEFAULT_CFG))
+
+
+def keep_bad_cfg():
+    try:
+        shutil.copy2(CFG_PATH, os.path.join(os.path.dirname(CFG_PATH), "config.bad.json"))
+    except OSError:
+        return
+    log_event("info", "settings", "config.json could not be read. It was kept as config.bad.json and the default settings are in use.")
 
 
 CFG = load_cfg()
@@ -283,8 +323,7 @@ def module_on(name):
 
 
 def save_cfg():
-    with open(CFG_PATH, "w", encoding="utf-8") as f:
-        json.dump(CFG, f, indent=2)
+    write_whole(CFG_PATH, json.dumps(CFG, indent=2).encode("utf-8"))
 
 
 def clean_cfg(c):
@@ -2743,13 +2782,11 @@ def relocate(path):
         note.append("kept the history already in that folder")
     else:
         with wlock:
-            out = sqlite3.connect(dst_db)
-            wdb.backup(out)
-            out.close()
+            backup_whole(wdb, dst_db)
     if not os.path.exists(dst_cfg):
         with cfg_lock:
             save_cfg()
-        shutil.copy2(CFG_PATH, dst_cfg)
+        copy_whole(CFG_PATH, dst_cfg)
     set_pointer(dest)
     return dest, note
 
@@ -3969,7 +4006,7 @@ def do_install(desktop=True, startup=False):
         for f in ("history.db", "config.json", "history.db-wal", "history.db-shm"):
             src, dst = os.path.join(DATA_DIR, f), os.path.join(dest, f)
             if os.path.exists(src) and not os.path.exists(dst) and (f in ("history.db", "config.json") or copied_db):
-                shutil.copy2(src, dst)
+                copy_whole(src, dst)
                 copied_db = copied_db or f == "history.db"
     import winreg
     vals = [("DisplayName", "RamCapper", winreg.REG_SZ), ("DisplayVersion", VERSION, winreg.REG_SZ), ("Publisher", "tekno-lab", winreg.REG_SZ),

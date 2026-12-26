@@ -172,7 +172,7 @@ health.py         health checks: disk / CPU / GPU / battery readers, verdicts, l
 web/              dashboard: one page per tab (index, limiter, network, storage, events, settings) + shared app.css / app.js
 assets/           icon source (SVG), .ico and .png, MAC-vendor database (oui.json.gz)
 tools/            helper scripts (icon generation, make_oui.py to refresh the vendor database from the IEEE registry,
-                  test_cap.py to check that a hard RAM cap is released)
+                  test_cap.py to check that a hard RAM cap is released, test_files.py that settings are never lost)
 build.bat         one-command PyInstaller build
 run*.bat kill.bat launchers for the source version
 ```
