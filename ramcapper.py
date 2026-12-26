@@ -36,7 +36,7 @@ except Exception:
     except Exception:
         pass
 
-VERSION = "1.15.1"
+VERSION = "1.15.2"
 FROZEN = getattr(sys, "frozen", False)
 HERE = getattr(sys, "_MEIPASS", None) or os.path.dirname(os.path.abspath(__file__))   # bundled resources
 APP_DIR = os.path.dirname(sys.executable) if FROZEN else os.path.dirname(os.path.abspath(__file__))
@@ -123,7 +123,7 @@ k32.SetProcessWorkingSetSizeEx.argtypes = [wintypes.HANDLE, ctypes.c_size_t, cty
 psapi.EmptyWorkingSet.argtypes = [wintypes.HANDLE]
 PROCESS_QUERY = 0x0400
 PROCESS_SET_QUOTA = 0x0100
-HARDWS_MAX_ENABLE, HARDWS_MAX_DISABLE = 0x4, 0x8
+HARDWS_MIN_DISABLE, HARDWS_MAX_ENABLE, HARDWS_MAX_DISABLE = 0x2, 0x4, 0x8
 
 
 class MEMSTATUS(ctypes.Structure):
@@ -203,7 +203,8 @@ def cap_pid(pid, max_bytes):
 
 
 def uncap_pid(pid):
-    return _with_handle(pid, lambda h: k32.SetProcessWorkingSetSizeEx(h, ctypes.c_size_t(-1).value, ctypes.c_size_t(-1).value, HARDWS_MAX_DISABLE) or True)
+    # Back to Windows' default soft sizes. Passing -1, -1 only trims and leaves the hard cap switched on.
+    return _with_handle(pid, lambda h: k32.SetProcessWorkingSetSizeEx(h, 204800, 1413120, HARDWS_MIN_DISABLE | HARDWS_MAX_DISABLE))
 
 
 # ---------------------------------------------------------------- storage
